@@ -4,6 +4,7 @@
 //   3. Claude con visión elige 3 usables TAL CUAL como fondo vertical (y dice si son de día o de noche).
 //   4. El fondo ES la foto real (se baja, se guarda en el banco de fondos y se sirve desde el editor). El Estudio la recorta a 9:16, la desenfoca y le pone el tinte de portada_luz.
 //   Con PORTADA_FONDO_IA=1 (apagado por defecto) el camino viejo: fal redibuja la foto como escena 9:16 según portada_luz / portada_plano.
+//   Una ESCENA sin ninguna foto usable se genera con IA de texto a imagen (PORTADA_IA_ESCENAS=0 lo apaga); un LUGAR concreto sin fotos NO (se inventaría): sale la portada de cuadro.
 // Todo lo que falla acá deja a la versión sin `portada.chango` (sale la portada de hoy) y se registra el motivo: la portada nunca frena una edición.
 import https from 'node:https';
 import dns from 'node:dns';
@@ -11,6 +12,7 @@ import net from 'node:net';
 import { MODELOS } from './claude.js';
 
 export const MODELO_FAL = 'bytedance/seedream/v5.5/edit';
+export const MODELO_FAL_ESCENA = 'bytedance/seedream/v5.5/text-to-image'; // texto a imagen (USD 0,03): fondo de una ESCENA sin fotos usables
 const UA = 'ACM-Editor/1.0 (portadas; contacto por el proyecto)';
 const MAX_CANDIDATAS = 12, MAX_REFS_BANCO = 4, MAX_OPENVERSE = 4 /* pedidos por momento */, MAX_OPENVERSE_EN_LISTA = 6, MAX_BYTES = 5 * 1024 * 1024;
 
@@ -39,14 +41,16 @@ export const HERRAMIENTA_DECIDIR = {
     type: 'object',
     properties: {
       tipo: { type: 'string', enum: ['lugar', 'escena', 'ninguno'], description: 'lugar: se nombra o es claro un lugar concreto; escena: el tema no es un lugar y se representa con una escena del territorio; ninguno: no se puede mostrar nada sin inventar' },
-      lugar: { type: 'string', description: 'Nombre del lugar o de la escena, corto (ej.: «Catedral de San Isidro», «patrullero en calle arbolada de Boulogne»)' },
+      lugar: { type: 'string', description: 'Nombre del lugar o de la escena, corto, CON el identificador concreto si lo hay (ej.: «Catedral de San Isidro», «colectivo línea 707 en San Isidro», «patrullero en calle arbolada de Boulogne»)' },
+      rotulo: { type: 'string', description: 'Opcional: texto muy corto que identifica la escena y puede verse en un cartel (ej.: «707» para una línea de colectivo); vacío si no hay' },
       escena: { type: 'string', description: 'En inglés, una frase: qué se ve en el fondo' },
-      consultas: { type: 'array', items: { type: 'string' }, description: 'De 2 a 4 búsquedas de fotos, de la más específica a la más general, CORTAS (2 a 4 palabras, ej.: «Costanera San Isidro»): el buscador exige todas las palabras, una consulta larga no devuelve nada' },
+      consultas: { type: 'array', items: { type: 'string' }, description: 'De 2 a 4 búsquedas de fotos, de la más específica a la más general, CORTAS (2 a 4 palabras, ej.: «colectivo 707», «línea 707 San Isidro», y al final una más amplia como «colectivo San Isidro»): conservan el número de línea, nombre propio, calle o club del momento; el buscador exige todas las palabras, una consulta larga no devuelve nada' },
     },
     required: ['tipo', 'lugar', 'escena', 'consultas'],
   },
 };
-const SYSTEM_DECIDIR = `Sos editor visual de reels de un dirigente político argentino. Para la portada hace falta una foto REAL de fondo: del lugar del que se habla o, si el tema no es un lugar (seguridad, impuestos, tránsito), de una escena del territorio que lo represente. No inventes lugares: si el momento no nombra ni insinúa un lugar y no hay territorio, devolvé tipo «ninguno». Las consultas deben incluir la ciudad o el país para no confundir homónimos (por ejemplo «San Isidro» existe en otros países). Las consultas tienen que ser CORTAS, de 2 a 4 palabras (nombre del lugar + ciudad): Wikimedia y Openverse piden todas las palabras, y una consulta larga no devuelve nada.`;
+const SYSTEM_DECIDIR = `Sos editor visual de reels de un dirigente político argentino. Para la portada hace falta una foto REAL de fondo: del lugar del que se habla o, si el tema no es un lugar (seguridad, impuestos, tránsito), de una escena del territorio que lo represente. No inventes lugares: si el momento no nombra ni insinúa un lugar y no hay territorio, devolvé tipo «ninguno». Las consultas deben incluir la ciudad o el país para no confundir homónimos (por ejemplo «San Isidro» existe en otros países). Las consultas tienen que ser CORTAS, de 2 a 4 palabras (nombre del lugar + ciudad): Wikimedia y Openverse piden todas las palabras, y una consulta larga no devuelve nada.
+CONSERVÁ LO ESPECÍFICO: si el momento nombra un identificador concreto (número de línea de colectivo, nombre propio, calle, club, escuela), tiene que aparecer en «lugar» y en las consultas; nunca lo reemplaces por algo genérico (si hablan de la línea 707, no busques «parada de colectivo»). Las primeras consultas son las específicas («colectivo 707», «línea 707 San Isidro») y la última, una más amplia. Devolvé tipo «lugar» solo si es un sitio físico concreto (edificio, plaza, monumento, esquina); si es un tema o cosa que se representa con una escena (una línea de colectivo, patrulleros, una feria), tipo «escena». Si hay un texto corto que identifica la escena (el «707»), ponelo en «rotulo».`;
 
 export const HERRAMIENTA_ELEGIR = {
   name: 'elegir_fotos_portada',
@@ -234,7 +238,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     const lugar = String(d.lugar || '').trim();
     if (d.tipo === 'ninguno' || !lugar || !consultas.length) return { motivo: 'no hay un lugar ni una escena que mostrar sin inventar' };
     if (d.tipo !== 'lugar' && !territorio && !investigacion && !barrio) return { motivo: 'el tema no es un lugar y el proyecto no tiene territorio cargado' };
-    return { lugar, escena: String(d.escena || '').trim(), consultas, tipo: d.tipo };
+    return { lugar, escena: String(d.escena || '').trim(), consultas, tipo: d.tipo, rotulo: String(d.rotulo || '').replace(/\s+/g, ' ').trim().slice(0, 20) };
   }
 
   async function candidatas({ lugar, consultas, refs }) {
@@ -317,12 +321,16 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
   }
 
   const iaActivo = () => env.PORTADA_FONDO_IA === '1';
+  // Escena sin fotos usables: el fondo se genera con IA (texto a imagen). Encendido por defecto; PORTADA_IA_ESCENAS=0 lo apaga. Un LUGAR concreto nunca: se inventaría.
+  const escenasIaActivo = () => env.PORTADA_IA_ESCENAS !== '0';
+  const modeloEscena = () => env.PORTADA_MODELO_ESCENA || MODELO_FAL_ESCENA;
 
   // Reparte los fondos del banco entre las versiones: el que tiene la luz y el plano pedidos; si no, el de la misma luz, el del mismo plano o cualquiera.
   // Nunca el mismo fondo dos veces en el momento. Solo del mismo tipo (foto o IA) que el modo actual. Devuelve, por versión, el fondo del banco o null.
-  function reusarDelBanco({ versiones, lugar, project_id }) {
-    const tipo = iaActivo() ? 'ia' : 'foto';
-    const libres = banco?.disponible && project_id ? banco.fondosDe(project_id).filter((f) => f.tipo === tipo && mismoLugar(f.lugar, lugar)) : [];
+  function reusarDelBanco({ versiones, lugar, project_id, escena = false }) {
+    // en modo normal las fotos; una ESCENA también reusa sus fondos de IA (después de las fotos)
+    const tipos = iaActivo() ? ['ia'] : escena && escenasIaActivo() ? ['foto', 'ia'] : ['foto'];
+    const libres = banco?.disponible && project_id ? banco.fondosDe(project_id).filter((f) => tipos.includes(f.tipo) && mismoLugar(f.lugar, lugar)).sort((a, b) => tipos.indexOf(a.tipo) - tipos.indexOf(b.tipo)) : [];
     const out = versiones.map(() => null), tomados = new Set();
     const tomar = (i, ok) => { const f = libres.find((x) => !tomados.has(x.id) && ok(x)); if (f) { tomados.add(f.id); out[i] = f; } };
     versiones.forEach((v, i) => tomar(i, (f) => f.luz === v.luz && f.plano === v.plano));
@@ -346,7 +354,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
       const d = await decidir({ momento, texto, territorio: ctx.territorio || '', investigacion: ctx.investigacion || '', barrio: ctx.barrio || '' });
       if (d.motivo) return sin(d.motivo);
       const res = versiones.map(() => null);
-      reusarDelBanco({ versiones, lugar: d.lugar, project_id: ctx.project_id }).forEach((f, i) => {
+      reusarDelBanco({ versiones, lugar: d.lugar, project_id: ctx.project_id, escena: d.tipo === 'escena' }).forEach((f, i) => {
         if (!f) return;
         banco.usar(f.id);
         res[i] = { luz: f.luz, plano: f.plano, reusado: true, chango: changoDe({ fondo_url: banco.url(f), fondo_tipo: f.tipo, luz: f.luz, plano: f.plano, v: versiones[i], ctx, referencia: f.referencia }) };
@@ -365,9 +373,10 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     const sin = (motivo) => versiones.map(() => ({ motivo }));
     if (ia && !env.FAL_KEY) return sin('Falta FAL_KEY');
     const cands = await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs });
-    if (!cands.length) return sin(`no encontré fotos usables de «${d.lugar}»`);
+    const sinFotos = (motivo) => (!ia && d.tipo === 'escena' && escenasIaActivo() ? escenaIa({ d, versiones, ctx, motivo }) : sin(motivo));
+    if (!cands.length) return sinFotos(`no encontré fotos usables de «${d.lugar}»`);
     const fotos = await elegirFotos({ lugar: d.lugar, cands });
-    if (!fotos.length) return sin(`ninguna foto de «${d.lugar}» sirvió (gente o texto en el centro, marcas de agua, poca resolución o no era el lugar)`);
+    if (!fotos.length) return sinFotos(`ninguna foto de «${d.lugar}» sirvió (gente o texto en el centro, marcas de agua, poca resolución o no era el lugar)`);
     // con menos fotos que versiones se reusan; si dos versiones comparten foto y también luz y plano, la segunda cambia de plano.
     // La luz es un tinte: «noche» solo con una foto de noche (y con ella, siempre); una foto de día nunca queda en «noche».
     const usados = new Set(), planos = Object.keys(PLANO), luces = [];
@@ -399,6 +408,38 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
         else if (!ia) { fondo_url = foto.fondo_directo; if (!fondo_url) throw new Error('no hay cómo servir el fondo sin el banco'); }
         return { luz, plano, chango: changoDe({ fondo_url, fondo_tipo: ia ? 'ia' : 'foto', luz, plano, v, ctx, referencia }) };
       } catch (e) { return { motivo: `${ia ? 'fal' : 'foto'}: ${e.message}` }; }
+    }));
+  }
+
+  function promptEscena({ d, luz, plano }) {
+    return `Photorealistic vertical 9:16 background photo of an everyday scene in Argentina: ${d.escena || d.lugar}. ${LUZ[luz] || LUZ.neutro} ${PLANO[plano] || PLANO.medio} `
+      + 'No people, no faces, no company logos or brand marks. Leave the lower half visually calm and uncluttered. '
+      + (d.rotulo ? `A bus-stop sign, street sign or similar sign inside the scene clearly shows the text "${d.rotulo}" in large legible letters. ` : 'No readable text.');
+  }
+
+  async function fondoFalTexto({ prompt }) {
+    const r = await fetchFn(`https://fal.run/${modeloEscena()}`, { method: 'POST', headers: { authorization: `Key ${env.FAL_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt, num_images: 1, output_format: 'jpeg', image_size: { width: 1152, height: 2048 } }), signal: AbortSignal.timeout(300000) });
+    if (!r.ok) throw new Error(`fal respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const url = (await r.json())?.images?.[0]?.url;
+    if (!url) throw new Error('fal no devolvió imagen');
+    return url;
+  }
+
+  // ESCENA sin fotos usables: un fondo por versión generado de texto (sin personas ni logos; con el rótulo en un cartel si lo hay). fondo_tipo 'ia', al banco como los demás.
+  async function escenaIa({ d, versiones, ctx, motivo }) {
+    if (!env.FAL_KEY) return versiones.map(() => ({ motivo: `${motivo}; y para generar la escena falta FAL_KEY` }));
+    log(`[portadas] ${motivo}: genero la escena con IA`);
+    const planos = Object.keys(PLANO);
+    return Promise.all(versiones.map(async (v, i) => {
+      const luz = LUZ[v.luz] ? v.luz : 'neutro', plano = PLANO[v.plano] ? v.plano : planos[i % planos.length];
+      const referencia = { lugar: normLugar(d.lugar), imagen_url: '', pagina_url: '', fuente: 'IA (fal, texto a imagen)', licencia: '' };
+      try {
+        const fondo_url0 = await fondoFalTexto({ prompt: promptEscena({ d, luz, plano }) });
+        let bytes = null, tipo = 'image/jpeg';
+        try { ({ bytes, tipo } = await bajar(fondo_url0, fetchFn, { hosts: HOSTS_FAL, max: 15 * 1024 * 1024 })); } catch (e) { log(`[portadas] no pude bajar el fondo de fal: ${e.message}`); }
+        const archivo = bytes ? guardarFondo({ ctx, d, luz, plano, foto: { imagen_url: '' }, referencia, bytes, tipo, fondo_tipo: 'ia' }) : '';
+        return { luz, plano, chango: changoDe({ fondo_url: archivo ? banco.url({ archivo }) : fondo_url0, fondo_tipo: 'ia', luz, plano, v, ctx, referencia }) };
+      } catch (e) { return { motivo: `fal: ${e.message}` }; }
     }));
   }
 

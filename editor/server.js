@@ -26,7 +26,7 @@ export function crearEditor({ token, db, estudio, acm, publicUrl, dir, dirFondos
   app.post('/trabajos', auth, (req, res) => {
     const b = req.body || {};
     if (!Number(b.reel_id) || !Number(b.project_id) || !/^https?:\/\//.test(String(b.url || ''))) return res.status(400).json({ error: 'Faltan project_id, reel_id o url' });
-    const id = runner.encolar({ project_id: Number(b.project_id), reel_id: Number(b.reel_id), url: b.url, duracion_s: Number(b.duracion_s) || null, aprendizajes_url: b.aprendizajes_url });
+    const id = runner.encolar({ project_id: Number(b.project_id), reel_id: Number(b.reel_id), url: b.url, duracion_s: Number(b.duracion_s) || null, aprendizajes_url: b.aprendizajes_url, rehacer_momentos: b.rehacer_momentos === true });
     res.status(202).json({ id });
   });
   // una persona rechazó una edición en ACM y pidió rehacerla con cambios

@@ -139,18 +139,31 @@ export function lineasDePortada(texto = {}, respaldo = '') {
 const r1 = (x) => Math.round(x * 10) / 10;
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
-// Frases COMPLETAS que sirven de adelanto (negro o lo mejor primero): de 1 a 2,6 s de voz, 3 palabras o más, de más adelante del momento (a 3 s o más de su
+// Frases que sirven de adelanto («lo mejor primero»): de 1 a 3,5 s de voz, 3 palabras o más, de más adelante del momento (a 3 s o más de su
 // arranque, para no oírla dos veces seguidas); si no hay, del crudo cerca del momento (hasta 8 s antes o después). Hasta 12, repartidas por el tramo.
-export const FRASE_MIN_S = 1, FRASE_MAX_S = 2.6, MAX_CANDIDATAS = 12;
+// Posse habla en frases largas (mediana 6,5 s): además de las frases completas valen las SUB-FRASES cortadas en una pausa natural (0,25 s o más entre
+// palabras) que empiezan en comienzo de frase o justo después de esa pausa y terminan en una pausa o en el fin de la frase.
+export const FRASE_MIN_S = 1, FRASE_MAX_S = 3.5, PAUSA_SUBFRASE_S = 0.25, MAX_CANDIDATAS = 12;
 export function frasesCandidatas(palabras = [], momento = {}) {
   const ps = [...palabras].sort((a, b) => a.inicio_s - b.inicio_s), todas = [];
+  const pausa = (k) => ps[k + 1] && ps[k + 1].inicio_s - ps[k].fin_s >= PAUSA_SUBFRASE_S - 1e-6; // pausa tras la palabra k
   let i0 = 0;
   ps.forEach((_, i) => {
     if (!finDeFrase(ps, i)) return;
-    const f = ps.slice(i0, i + 1);
-    const ok = inicioDeFrase(ps, i0) && f.length >= 3 && f.every((w) => /\S/.test(w.texto));
-    const dur = ps[i].fin_s - ps[i0].inicio_s;
-    if (ok && dur >= FRASE_MIN_S && dur <= FRASE_MAX_S) todas.push({ desde_s: r3(ps[i0].inicio_s), hasta_s: r3(ps[i].fin_s), texto: f.map((w) => w.texto).join(' ').replace(/[\s.,;:]+$/, '') });
+    if (inicioDeFrase(ps, i0)) {
+      // por cada comienzo posible (el de la frase o tras una pausa), la tirada más larga que entre en FRASE_MAX_S y cierre en una pausa
+      for (let a = i0; a <= i; a++) {
+        if (a > i0 && !pausa(a - 1)) continue;
+        let mejor = -1;
+        for (let b = a + 2; b <= i; b++) {
+          if (ps[b].fin_s - ps[a].inicio_s > FRASE_MAX_S) break;
+          if (b === i || pausa(b)) mejor = b;
+        }
+        if (mejor < 0) continue;
+        const f = ps.slice(a, mejor + 1), dur = ps[mejor].fin_s - ps[a].inicio_s;
+        if (dur >= FRASE_MIN_S && f.every((w) => /\S/.test(w.texto))) todas.push({ desde_s: r3(ps[a].inicio_s), hasta_s: r3(ps[mejor].fin_s), texto: f.map((w) => w.texto).join(' ').replace(/[\s.,;:]+$/, '') });
+      }
+    }
     i0 = i + 1;
   });
   const ini = momento.inicio_s ?? 0, fin = momento.fin_s ?? Infinity;
@@ -202,10 +215,10 @@ export function construirReceta({ v, momento, palabras = [], textos, marca = {},
   const gancho = { desde_s: desde };
   const gtxt = cartelCorto(textos.gancho_texto);
   if (GANCHOS_CON_ADELANTO.includes(tipo)) {
-    // el reel arranca igual desde el comienzo del momento; la frase de más adelante suena antes. Sin una frase completa que sirva, queda directo.
-    // Sin cartel de texto: en negro el texto grande ya es la frase y en «lo mejor primero» el cartel taparía.
+    // el reel arranca igual desde el comienzo del momento; la frase de más adelante suena antes.
+    // Sin cartel de texto: en «lo mejor primero» el cartel taparía. Una versión que debía llevar gancho NUNCA queda sin gancho: sin una frase que sirva, va el gancho de cartel («pregunta»).
     if (frase) { gancho.desde_s = momento.inicio_s; gancho.adelanto = { modo: tipo, desde_s: frase.desde_s, hasta_s: frase.hasta_s }; }
-    else tipo = 'directo';
+    else { tipo = 'pregunta'; gancho.texto = gtxt || cartelCorto(textos.portada_texto) || cartelCorto(momento.datos?.tema) || 'Mirá esto'; }
   } else if (tipo !== 'directo' && gtxt) gancho.texto = gtxt;
   return {
     gancho, subtitulos: v.subtitulos, karaoke: v.karaoke !== false,

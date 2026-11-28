@@ -73,6 +73,21 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     return tr;
   }
 
+  // Un crudo que el editor ya procesó (trabajo anterior con transcripción y momentos guardados): se reusan la transcripción, lo que se miró del video y los
+  // momentos elegidos, y solo se arman recetas y se edita. Con `rehacer_momentos: true` en el pedido se hace todo de nuevo. Los clip_id llevan el trabajo nuevo.
+  function reusarDelPrevio(t, buscar = '') {
+    if (t.rehacer_momentos || t.transcripcion || R.momentos(t.id).length) return t;
+    const pid = R.previoReusable(t.id);
+    if (!pid) return t;
+    const p = R.trabajo(pid);
+    if ((p.visual?.buscar || '') !== buscar) return t; // cambió «qué buscar»: los momentos dependen de eso, se rehace todo (el registro visual se reusa en mirando)
+    R.guardarTranscripcion(t.id, p.transcripcion);
+    if (p.visual) R.guardarVisual(t.id, { ...p.visual, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] });
+    R.momentos(pid).forEach((m) => R.guardarMomento(t.id, m.idx, `c${t.reel_id}-${t.id}-${m.idx + 1}`, m.inicio_s, m.fin_s, m.datos, m.estado));
+    log(`[trabajo ${t.id}] reusa transcripción y momentos del trabajo ${pid}`);
+    return R.trabajo(t.id);
+  }
+
   // Etapa «mirando»: nunca deja el crudo en error. Retomado: se reusa lo guardado; reenviado: se reusa el registro del envío anterior
   // (si cambió «qué buscar», solo se rehace la búsqueda dirigida).
   async function mirando(t, transcripcion, ctx) {
@@ -80,7 +95,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     try {
       if (t.visual) return t.visual;
       const previo = R.visualPrevio(t.reel_id, t.id);
-      if (previo && previo.buscar === buscar) { const v = { ...previo, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] }; R.guardarVisual(t.id, v); return v; }
+      if (previo && previo.buscar === buscar && !t.rehacer_momentos) { const v = { ...previo, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] }; R.guardarVisual(t.id, v); return v; }
       await etapa(t, 'mirando');
       const v = await mirarVideo({ trabajo: t, transcripcion, descripcion, buscar, previo, progreso: (x) => R.estado(t.id, 'mirando', x) });
       R.guardarVisual(t.id, v);
@@ -278,6 +293,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
       const aprendizajes = ctx.aprendizajes ?? [], investigacion = ctx.investigacion ?? [], publicos = ctx.publicos ?? [], marca = ctx.marca ?? {}, porPublico = ctx.porPublico ?? {}, pedidos = ctx.pedidos ?? { comentarios: [], rechazos: [] }, ejemplosTextos = ctx.ejemplosTextos ?? [];
       R_pedidos = pedidos;
       notas = [];
+      t = reusarDelPrevio(t, ctx.buscar || '');
       const transcripcion = await transcribir(t);
       t = R.trabajo(id);
       const vis = mirarVideo ? await mirando(t, transcripcion, ctx) : null;

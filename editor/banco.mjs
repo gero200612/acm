@@ -23,6 +23,7 @@ import { Readable } from 'node:stream';
 import { crearPortadas, buscarOpenverse, claveDeFoto, normLugar, bajar, urlPermitida, dimensiones, ipPrivada, bajarSeguro, lookupFijado } from './portadas.js';
 import { crearBancoFondos, crearCacheBusquedas } from './fondos.js';
 import { lineasDePortada } from './recetas.js';
+const FX21 = JSON.parse(fs.readFileSync(new URL('./banco-datos/trabajo21.json', import.meta.url), 'utf8')); // trabajo 21 real (crudo 60 de Posse, 133 s): transcripción y 2 momentos
 
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: dio ${JSON.stringify(a)}, se esperaba ${JSON.stringify(b)}`); };
 const yes = (c, what) => { if (!c) throw new Error(what); };
@@ -97,14 +98,14 @@ async function acmFalso(opc = {}) {
   return { ...srv, estados, detalles, ediciones, rehechos };
 }
 
-async function montar({ estudioOpc, hooks, acmOpc } = {}) {
+async function montar({ estudioOpc, hooks, acmOpc, log = () => {} } = {}) {
   const est = await estudioFalso(estudioOpc), acm = await acmFalso(acmOpc);
   const estudio = crearEstudio({ url: est.base, empresa: EMPRESA, clave: CLAVE, intervaloMs: 5 });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-banco-'));
   let app; // el editor necesita saber su dirección pública, que recién existe al escuchar
   const srv = await escuchar((req, res) => app(req, res));
   const editor = crearEditor({
-    token: TOKEN, db: abrirDb(), dir: path.join(dir, 'entregas'), log: () => {}, hooks: typeof hooks === 'function' ? hooks(estudio) : hooks, publicUrl: srv.base,
+    token: TOKEN, db: abrirDb(), dir: path.join(dir, 'entregas'), log, hooks: typeof hooks === 'function' ? hooks(estudio) : hooks, publicUrl: srv.base,
     estudio,
     acm: crearAcm({ url: acm.base, token: TOKEN, reintentos: 2, esperaMs: 5 }),
   });
@@ -904,9 +905,9 @@ casos.push(
     const usadas = rs2.map((r) => r.gancho.adelanto?.desde_s).filter((x) => x !== undefined).sort((a, b) => a - b);
     eq(usadas.length, 2, 'dos adelantos');
     yes(usadas.every((x) => cand.some((c) => c.desde_s === x)), 'las frases salen de la lista');
-    // sin una frase que sirva (palabras sin puntuación ni pausas) queda directo y la variable lo registra
+    // sin una frase que sirva (palabras sin puntuación ni pausas) «lo mejor primero» pasa a «pregunta» (con cartel): nunca queda sin gancho; el directo del reparto sigue directo
     const sin = await crearArmarRecetas({ claude })({ momento: MOM, palabras: PALABRAS, aprendizajes: [] });
-    eq(sin.map((r) => r.variables.gancho), ['directo', 'directo', 'directo'], 'sin frases, todas directas');
+    eq(sin.map((r) => r.variables.gancho), ['pregunta', 'directo', 'pregunta'], 'sin frases: las de «mejor» van con cartel, la directa sigue directa');
     yes(sin.every((r) => !r.gancho.adelanto), 'sin adelanto');
   }],
   ['Ajuste', 'Un ajuste de ritmo rápido ya no prende el zoom; cambiar el gancho a directo saca el adelanto', async () => {
@@ -1400,6 +1401,131 @@ casos.push(
     const w4 = mundoPortada({ wiki: [], brave: [], ov, elegir: [1, 2, 3], decision: { tipo: 'lugar', lugar: 'Plaza', escena: 'x', consultas: ['a', 'b', 'c', 'd', 'e', 'f'] } });
     await armarConPortada(w4);
     yes(w4.openverse <= 4, `a lo sumo 4 pedidos por momento (${w4.openverse})`);
+  }],
+);
+
+// --- Ganchos con frases largas (transcripción real del trabajo 21), portadas específicas y reuso de lo ya procesado ---
+casos.push(
+  ['Ganchos', 'Trabajo 21 real (Posse, frases largas): cada momento tiene al menos 2 frases candidatas de 1 a 3,5 s que empiezan en comienzo de frase o tras una pausa', () => {
+    for (const mo of FX21.momentos) {
+      const c = frasesCandidatas(FX21.transcripcion.palabras, { ...mo, datos: mo.datos });
+      yes(c.length >= 2, `momento ${mo.id}: ${c.length} candidatas`);
+      const ps = FX21.transcripcion.palabras;
+      for (const x of c) {
+        const d = x.hasta_s - x.desde_s, i = ps.findIndex((w) => w.inicio_s === x.desde_s);
+        yes(d >= 1 && d <= 3.5 + 1e-6 && x.texto.split(/\s+/).length >= 3, `duración y palabras de «${x.texto}»`);
+        yes(i === 0 || inicioDeFrase(ps, i) || ps[i].inicio_s - ps[i - 1].fin_s >= 0.25 - 1e-6, `«${x.texto}» no empieza en frase ni tras pausa`);
+      }
+    }
+  }],
+  ['Ganchos', 'Con la transcripción real, las versiones que piden «lo mejor primero» llevan adelanto y las 3 versiones siempre llevan gancho cuando el reparto lo pide', async () => {
+    for (const mo of FX21.momentos) {
+      const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { ...mo, datos: mo.datos }, transcripcion: FX21.transcripcion, aprendizajes: [] });
+      eq(rs.length, 3, 'tres versiones');
+      for (const r of rs) {
+        if (r.variables.gancho === 'directo') continue; // el reparto lo pidió así
+        yes(r.gancho.adelanto || r.gancho.texto, `momento ${mo.id}: una versión con gancho quedó sin gancho (${JSON.stringify(r.gancho)})`);
+      }
+      yes(rs.some((r) => r.gancho.adelanto), `momento ${mo.id}: hay adelanto real`);
+    }
+  }],
+  ['Ganchos', 'Sin ninguna frase candidata, «lo mejor primero» no cae a directo: va el gancho de cartel («pregunta») con su texto', async () => {
+    const mudo = Array.from({ length: 40 }, (_, i) => ({ inicio_s: 20 + i * 0.5, fin_s: 20 + i * 0.5 + 0.45, texto: `pal${i}` })); // sin pausas ni puntos: una sola frase interminable
+    yes(frasesCandidatas(mudo, { inicio_s: 20, fin_s: 40 }).length === 0, 'no hay candidatas');
+    for (const semilla of [0, 1, 2, 3]) {
+      const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { id: semilla, idx: semilla, inicio_s: 20, fin_s: 40, datos: { tema: 'el asado' } }, transcripcion: { palabras: mudo }, aprendizajes: [] });
+      for (const r of rs) {
+        if (r.variables.gancho === 'directo') continue;
+        eq(r.variables.gancho, 'pregunta', 'el gancho de cartel'); yes(r.gancho.texto && !r.gancho.adelanto, 'con texto de cartel y sin adelanto');
+      }
+      yes(rs.some((r) => r.variables.gancho === 'pregunta'), 'la versión de «mejor» pasó a pregunta');
+    }
+    const r = construirReceta({ v: { gancho: 'mejor', subtitulos: 'recuadro', musica: 'calido', ritmo: 'normal', largo: 'completo' }, momento: { inicio_s: 0, fin_s: 20, datos: { tema: 'Obras en ruta' } }, palabras: [], textos: { gancho_texto: '', portada_texto: '', caption: 'c', hashtags: '#a' } });
+    eq([r.variables.gancho, r.gancho.texto], ['pregunta', 'Obras en ruta'], 'sin texto de gancho usa el tema');
+  }],
+);
+
+const decision707 = { tipo: 'escena', lugar: 'colectivo línea 707 en San Isidro', escena: 'a public bus of line 707 at a stop in a leafy Buenos Aires suburb', rotulo: '707', consultas: ['colectivo 707', 'línea 707 San Isidro', 'colectivo San Isidro'] };
+const sinFotos = { wiki: [], brave: [], ov: [] };
+casos.push(
+  ['Portadas específicas', 'El prompt de decisión pide conservar identificadores (707) en lugar y consultas cortas, y la herramienta devuelve tipo y rótulo; la 707 mantiene el número en las consultas y el rótulo', async () => {
+    const w = mundoPortada({ ...sinFotos, decision: decision707 });
+    const rs = await armarConPortada(w, { env: { FAL_KEY: 'k-fal' }, momento: { ...MOM, datos: { tema: '707: los recorridos no alcanzan' } } });
+    const dec = w.claude.pedidos.find((p) => p.herramienta.name === 'decidir_portada');
+    yes(/CONSERVÁ LO ESPECÍFICO/.test(dec.system) && /707/.test(dec.system), 'el prompt exige lo específico');
+    const props = dec.herramienta.input_schema.properties;
+    yes(props.rotulo && props.tipo.enum.includes('escena') && props.tipo.enum.includes('lugar'), 'tipo y rotulo en la herramienta');
+    yes(w.ovConsultas.length === 3 && w.ovConsultas.slice(0, 2).every((q) => /707/.test(q)) && !/707/.test(w.ovConsultas[2]), `consultas: ${w.ovConsultas}`);
+    yes(w.falBodies.length === 3 && w.falBodies.every((b) => /707/.test(b.prompt)), 'el rótulo viaja al prompt de fal');
+    yes(rs.every((r) => r.portada.chango), 'las 3 con portada');
+  }],
+  ['Portadas específicas', 'Escena sin fotos: fondo con IA de texto a imagen (modelo text-to-image, 9:16, sin personas ni logos, rótulo en un cartel), fondo_tipo ia y guardado en el banco; la segunda vez se reusa sin fal', async () => {
+    const b = bancoDeFondos(), w = mundoPortada({ ...sinFotos, decision: decision707 });
+    const rs = await armarConPortada(w, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1) });
+    eq(w.falBodies.length, 3, 'un fondo por versión');
+    for (const f of w.falBodies) {
+      eq(f.modelo, 'bytedance/seedream/v5.5/text-to-image', 'modelo de texto a imagen'); yes(!('image_urls' in f), 'sin foto de referencia');
+      eq([f.image_size.width, f.image_size.height], [1152, 2048], '9:16');
+      yes(/No people/.test(f.prompt) && /no company logos/.test(f.prompt) && /sign/.test(f.prompt) && /"707"/.test(f.prompt), `prompt: ${f.prompt}`);
+      yes(f.auth === 'Key k-fal', 'con la clave');
+    }
+    yes(rs.every((r) => r.portada.chango.fondo_tipo === 'ia' && r.portada.chango.fondo_url.startsWith('http://editor.test/fondos/')), 'fondo_tipo ia, servido por el editor');
+    const f = filas(b);
+    eq([f.length, f.every((x) => x.tipo === 'ia' && x.lugar === 'colectivo linea 707 en san isidro')], [3, true], 'en el banco de fondos');
+    b.dias(8);
+    const w2 = mundoPortada({ ...sinFotos, decision: decision707 });
+    const r2 = await armarConPortada(w2, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1), momento: { ...MOM, id: 2, idx: 1 } });
+    eq([w2.falBodies.length, r2.every((r) => r.portada.chango)], [0, true], 'reusa del banco sin fal');
+  }],
+  ['Portadas específicas', 'Un LUGAR concreto sin fotos NO se genera con IA (portada de cuadro); PORTADA_IA_ESCENAS=0 apaga la IA de escenas; el camino PORTADA_FONDO_IA=1 sigue igual', async () => {
+    const lugar = { tipo: 'lugar', lugar: 'Plaza Mitre', escena: 'a plaza', consultas: ['Plaza Mitre San Isidro'] };
+    const w = mundoPortada({ ...sinFotos, decision: lugar });
+    const rs = await armarConPortada(w, { env: { FAL_KEY: 'k-fal' } });
+    eq([w.falBodies.length, rs.some((r) => r.portada.chango), rs.every((r) => /no encontré fotos/.test(r.portada_motivo))], [0, false, true], 'lugar sin fotos: sin IA y sin chango');
+    const w2 = mundoPortada({ ...sinFotos, decision: decision707 });
+    const r2 = await armarConPortada(w2, { env: { FAL_KEY: 'k-fal', PORTADA_IA_ESCENAS: '0' } });
+    eq([w2.falBodies.length, r2.some((r) => r.portada.chango)], [0, false], 'apagado');
+    const w3 = mundoPortada({ ...sinFotos, decision: decision707 });
+    const r3 = await armarConPortada(w3, { env: {} });
+    yes(w3.falBodies.length === 0 && r3.every((r) => /FAL_KEY/.test(r.portada_motivo)), 'sin clave de fal no se genera y se avisa');
+    const w4 = mundoPortada({ decision: decision707 });
+    const r4 = await armarConPortada(w4, { env: IA });
+    yes(w4.falBodies.length === 3 && w4.falBodies.every((x) => /edit$/.test(x.modelo) && x.image_urls) && r4.every((r) => r.portada.chango), 'el camino viejo redibuja la foto con el modelo edit');
+  }],
+);
+
+// el crudo ya procesado: se reusa todo salvo recetas y edición, salvo que el pedido traiga rehacer_momentos
+async function tuberiaReuso(segundo = {}) {
+  const c = { mirar: 0, elegir: 0, recetas: 0 }, logs = [];
+  const hooks = {
+    mirarVideo: async () => { c.mirar++; return { version: 1, registro: [], confirmados: [], descartados: [], buscar: '', uso: { entrada: 1, salida: 1, llamadas: 1 } }; },
+    elegirMomentos: async () => { c.elegir++; return [{ inicio_s: 0, fin_s: 12, tema: 'uno' }, { inicio_s: 20, fin_s: 32, tema: 'dos' }]; },
+    armarRecetas: async () => { c.recetas++; return [{ id: 'rapido' }]; },
+    revisar: async () => ({ review: 'aprobado' }),
+  };
+  const m = await montar({ hooks, estudioOpc: { palabras: PALABRAS.slice(0, 40) }, log: (x) => logs.push(x) });
+  try {
+    m.editor.runner.arrancar({ cadaMs: 20 });
+    const id1 = (await (await post(m, '/trabajos', TRABAJO)).json()).id;
+    eq((await esperarEstado(m, id1, ['listo', 'error'])).estado, 'listo', 'el primero termina');
+    const antes = { ...c, transcribir: m.est.pedidos('/v1/transcribir').length };
+    const id2 = (await (await post(m, '/trabajos', { ...TRABAJO, ...segundo })).json()).id;
+    yes(id2 !== id1, 'trabajo nuevo');
+    eq((await esperarEstado(m, id2, ['listo', 'error'])).estado, 'listo', 'el segundo termina');
+    const despues = { ...c, transcribir: m.est.pedidos('/v1/transcribir').length };
+    return { antes, despues, logs, id1, id2 };
+  } finally { await m.fin(); }
+}
+casos.push(
+  ['Reuso', 'Un crudo ya procesado (mismo proyecto y reel) reusa transcripción, lo mirado y los momentos: no llama a transcribir, mirar ni elegir; solo arma recetas y edita; queda en el log', async () => {
+    const r = await tuberiaReuso();
+    eq([r.despues.transcribir - r.antes.transcribir, r.despues.mirar - r.antes.mirar, r.despues.elegir - r.antes.elegir, r.despues.recetas - r.antes.recetas], [0, 0, 0, 2], 'solo recetas (una por momento)');
+    yes(r.logs.some((l) => l === `[trabajo ${r.id2}] reusa transcripción y momentos del trabajo ${r.id1}`), `log: ${r.logs.join(' | ')}`);
+  }],
+  ['Reuso', 'Con rehacer_momentos: true se hace todo de nuevo (transcribir, mirar y elegir momentos)', async () => {
+    const r = await tuberiaReuso({ rehacer_momentos: true });
+    eq([r.despues.transcribir - r.antes.transcribir, r.despues.mirar - r.antes.mirar, r.despues.elegir - r.antes.elegir], [1, 1, 1], 'todo otra vez');
+    yes(!r.logs.some((l) => /reusa transcripción/.test(l)), 'sin mensaje de reuso');
   }],
 );
 
