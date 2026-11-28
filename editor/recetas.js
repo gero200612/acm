@@ -25,8 +25,9 @@ const DIMS = Object.keys(OPCIONES);
 export const aEstilo = (x) => (x === 'karaoke' ? 'recuadro' : x);
 // El karaoke va encendido siempre, salvo que el estilo del público lo apague (estilo.karaoke = ['no']; con ['si'] o ['si','no'] queda encendido).
 export const karaokeDe = (estilo) => !(Array.isArray(estilo?.karaoke) && estilo.karaoke.length > 0 && !estilo.karaoke.includes('si'));
-// Los tipos de gancho que se reparten entre las 3 versiones de cada momento (para medir cuál rinde): «lo mejor primero» y directo, alternando (2 y 1, o 1 y 2) entre momentos
-export const GANCHOS_DE_PRUEBA = ['mejor', 'directo'];
+// Los tipos de gancho que se reparten entre las 3 versiones de cada momento (para medir cuál rinde): «lo mejor primero» y con cartel (pregunta), alternando (2 y 1, o 1 y 2) entre momentos
+// Todas las versiones llevan gancho (Gero): nunca «directo» en el reparto.
+export const GANCHOS_DE_PRUEBA = ['mejor', 'pregunta'];
 export const GANCHOS_CON_ADELANTO = ['mejor'];
 const FACTOR_LARGO = { completo: 1, medio: 0.7, corto: 0.45 };
 const POS_PORTADA = { completo: 0.4, medio: 0.25, corto: 0.1 };
@@ -65,12 +66,12 @@ const puedeSinKaraoke = (estilo) => !(Array.isArray(estilo?.karaoke) && estilo.k
 // Las elecciones de las 3 versiones: [{gancho, subtitulos, musica, ritmo, largo, transicion, karaoke, explora}]. `estilo` limita las opciones (el del público del fragmento).
 // Karaoke: el del estilo del público; si lo aprendido dice que ganó «sin» y el estilo deja apagarlo, las 2 versiones que siguen a la ganadora van sin karaoke
 // y la tercera (la que explora) queda como el estilo manda: no se apaga el karaoke para explorar.
-export function elegirVariables({ semilla = 0, aprendizajes, estilo } = {}) {
+export function elegirVariables({ semilla = 0, aprendizajes, estilo, gancho } = {}) {
   const karaoke = karaokeDe(estilo);
   const sin = karaoke && puedeSinKaraoke(estilo) && normalizarAprendizajes(aprendizajes).karaoke === 'sin';
-  return elegirEstilos({ semilla, aprendizajes, estilo }).map((v) => ({ ...v, karaoke: sin && !v.explora ? false : karaoke }));
+  return elegirEstilos({ semilla, aprendizajes, estilo, gancho }).map((v) => ({ ...v, karaoke: sin && !v.explora ? false : karaoke }));
 }
-function elegirEstilos({ semilla = 0, aprendizajes, estilo } = {}) {
+function elegirEstilos({ semilla = 0, aprendizajes, estilo, gancho: pedido } = {}) {
   const O = opcionesPermitidas(estilo);
   const elegir = (d, i) => O[d][((i % O[d].length) + O[d].length) % O[d].length];
   const otroDistinto = (d, actual) => { const o = O[d]; const i = o.indexOf(actual); return o[(i + 1) % o.length]; };
@@ -80,8 +81,12 @@ function elegirEstilos({ semilla = 0, aprendizajes, estilo } = {}) {
   // sin aprendizajes: cada dimensión rota con su propio desfase, así las 3 difieren y, entre momentos, se reparten parejo
   const rotada = (i) => ({ gancho: elegir('gancho', s + i), subtitulos: elegir('subtitulos', 3 * s + i), musica: elegir('musica', s + i + 1), ritmo: elegir('ritmo', s + i + 1), largo: elegir('largo', s + i + 2), transicion: elegir('transicion', s + i + 3), portada_luz: elegir('portada_luz', s + i), portada_plano: elegir('portada_plano', s + i + 1), portada_lado: elegir('portada_lado', s + i + 2) });
   // el reparto de ganchos es fijo (uno de cada tipo) mientras el estilo del público deje usarlos; los aprendizajes no lo pisan: es lo que se está probando
-  const probar = GANCHOS_DE_PRUEBA.every((x) => O.gancho.includes(x));
-  const gancho = (i) => (probar ? GANCHOS_DE_PRUEBA[(s + i) % GANCHOS_DE_PRUEBA.length] : undefined);
+  // Un gancho que pidió el equipo («en blanco y negro» → mejor) va en las tres. Si no, se reparten los de prueba que el estilo deje usar (sin «directo»: todas llevan gancho);
+  // si el estilo no deja ninguno de esos, cualquier otro gancho suyo menos «directo».
+  const reparto = OPCIONES.gancho.includes(pedido) ? [pedido]
+    : (GANCHOS_DE_PRUEBA.some((x) => O.gancho.includes(x)) ? GANCHOS_DE_PRUEBA.filter((x) => O.gancho.includes(x)) : O.gancho.filter((x) => x !== 'directo'));
+  const probar = reparto.length > 0;
+  const gancho = (i) => (probar ? reparto[(s + i) % reparto.length] : undefined);
   const conGancho = (v, i) => (probar ? { ...v, gancho: gancho(i) } : v);
   if (!hay) return [0, 1, 2].map((i) => ({ ...conGancho(rotada(i), i), explora: false }));
   const base = [0, 1].map((i) => ({ ...conGancho({ ...rotada(i), ...g }, i), explora: false }));
@@ -90,7 +95,7 @@ function elegirEstilos({ semilla = 0, aprendizajes, estilo } = {}) {
   let cambios = 0;
   for (const d of [...DIMS.filter((x) => g[x]), ...DIMS.filter((x) => !g[x])]) {
     if (cambios >= 2) break;
-    if (d === 'gancho' && probar) continue; // el gancho ya es distinto en las tres
+    if (d === 'gancho' && probar) continue; // el gancho ya lo fijó el reparto
     if (O[d].length < 2) continue; // con una sola opción permitida no hay qué explorar
     exp[d] = otroDistinto(d, base[0][d]); cambios++;
   }
@@ -257,9 +262,9 @@ export function validarTextos(resp) {
 // `portadas` (portadas.js) arma el fondo estilo Chango de cada versión; sin él, o si falla, las recetas salen con la portada de siempre.
 // `portada`: lo que ACM sabe para eso { territorio, nombre, foto_dirigente, portada_refs }.
 export function crearArmarRecetas({ claude, modelo = MODELOS.textos, portadas = null, log = console.log } = {}) {
-  return async ({ momento, transcripcion, palabras, aprendizajes, marca = {}, pedidos, ejemplosTextos = [], portada = {} } = {}) => {
+  return async ({ momento, transcripcion, palabras, aprendizajes, marca = {}, pedidos, ejemplosTextos = [], portada = {}, gancho_pedido } = {}) => {
     palabras = palabras || transcripcion?.palabras || [];
-    const vars = elegirVariables({ semilla: momento.idx ?? momento.id ?? 0, aprendizajes, estilo: momento.datos?.publico_estilo });
+    const vars = elegirVariables({ semilla: momento.idx ?? momento.id ?? 0, aprendizajes, estilo: momento.datos?.publico_estilo, gancho: gancho_pedido });
     const tr = Array.isArray(momento.datos?.tramos) && momento.datos.tramos.length > 1 ? momento.datos.tramos : [momento];
     const enMomento = palabras.filter((p) => tr.some((x) => p.fin_s > x.inicio_s && p.inicio_s < x.fin_s));
     const candidatas = vars.some((v) => GANCHOS_CON_ADELANTO.includes(v.gancho)) ? frasesCandidatas(palabras, momento) : [];

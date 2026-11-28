@@ -14,6 +14,7 @@ import { validarMomentos, crearElegirMomentos, ajustarAFrases } from './momentos
 import { herramientaMomentos, HERRAMIENTA_MOMENTOS, usuarioMomentos, usuarioTextos } from './prompts.js';
 import { OPCIONES, GANCHOS_DE_PRUEBA, crearArmarRecetas, elegirVariables, normalizarAprendizajes, opcionesPermitidas, construirReceta, cartelCorto, frasesCandidatas } from './recetas.js';
 import { finDeFrase, inicioDeFrase } from './frases.js';
+import { rangosDelPedido, ganchoDelPedido, momentosDelPedido } from './pedido.js';
 import { crearCriterio } from './criterio.js';
 import { crearClaude } from './claude.js';
 import { paraEstudio } from './runner.js';
@@ -868,7 +869,7 @@ casos.push(
     // el punch-in va en todas las recetas, también con ritmo lento
     eq([ad.zoom, construirReceta({ v: { ...base, gancho: 'directo', largo: 'completo', ritmo: 'lento' }, momento, palabras: pal, textos }).zoom], [false, false], 'sin zoom por defecto');
   }],
-  ['Recetas', 'Ganchos de prueba: de las 3 recetas se alternan lo mejor primero y directa (2 y 1, o 1 y 2, nunca las 3 iguales); la frase es completa, va a variables.gancho y al Estudio; zoom false', async () => {
+  ['Recetas', 'Ganchos de prueba: de las 3 recetas se alternan lo mejor primero y con cartel (2 y 1, o 1 y 2, nunca las 3 iguales ni directo); la frase es completa, va a variables.gancho y al Estudio; zoom false', async () => {
     // frases de 4 palabras (0,5 s cada una, 2,0 s de voz) separadas por pausas de 0,6 s
     const pal = [];
     for (let f = 0; f < 40; f++) for (let k = 0; k < 4; k++) { const t = f * 2.6 + k * 0.5; pal.push({ inicio_s: t, fin_s: t + 0.45, texto: `w${f}x${k}${k === 3 ? '.' : ''}` }); }
@@ -877,12 +878,12 @@ casos.push(
     for (const semilla of [0, 1, 2, 5]) {
       const rs = await crearArmarRecetas({ claude })({ momento: { ...momento, idx: semilla }, palabras: pal, aprendizajes: [] });
       const gs = rs.map((r) => r.variables.gancho);
-      yes(gs.includes('directo') && gs.includes('mejor') && gs.every((g) => ['directo', 'mejor'].includes(g)), `mejor y directo, nunca las 3 iguales ni negro (semilla ${semilla}): ${gs}`);
+      yes(gs.includes('pregunta') && gs.includes('mejor') && gs.every((g) => ['pregunta', 'mejor'].includes(g)), `mejor y pregunta, nunca las 3 iguales ni directo (semilla ${semilla}): ${gs}`);
       eq(gs.filter((g) => g === 'mejor').length, semilla % 2 === 0 ? 2 : 1, `alterna entre momentos (semilla ${semilla})`);
       for (const r of rs) {
         eq(r.zoom, false, 'zoom false por defecto');
         const ad = r.gancho.adelanto;
-        if (r.variables.gancho === 'directo') { yes(!ad, 'directo no lleva adelanto'); continue; }
+        if (r.variables.gancho === 'pregunta') { yes(!ad && r.gancho.texto, 'pregunta lleva cartel y no adelanto'); continue; }
         eq(ad.modo, r.variables.gancho, 'el modo es la variable del gancho');
         yes(!('texto' in r.gancho), 'sin cartel de texto con adelanto');
         eq(r.gancho.desde_s, momento.inicio_s, 'el reel arranca en el comienzo del momento');
@@ -905,9 +906,9 @@ casos.push(
     const usadas = rs2.map((r) => r.gancho.adelanto?.desde_s).filter((x) => x !== undefined).sort((a, b) => a - b);
     eq(usadas.length, 2, 'dos adelantos');
     yes(usadas.every((x) => cand.some((c) => c.desde_s === x)), 'las frases salen de la lista');
-    // sin una frase que sirva (palabras sin puntuación ni pausas) «lo mejor primero» pasa a «pregunta» (con cartel): nunca queda sin gancho; el directo del reparto sigue directo
+    // sin una frase que sirva (palabras sin puntuación ni pausas) «lo mejor primero» pasa a «pregunta» (con cartel): nunca queda sin gancho
     const sin = await crearArmarRecetas({ claude })({ momento: MOM, palabras: PALABRAS, aprendizajes: [] });
-    eq(sin.map((r) => r.variables.gancho), ['pregunta', 'directo', 'pregunta'], 'sin frases: las de «mejor» van con cartel, la directa sigue directa');
+    eq(sin.map((r) => r.variables.gancho), ['pregunta', 'pregunta', 'pregunta'], 'sin frases: las de «mejor» van con cartel; ninguna queda directa');
     yes(sin.every((r) => !r.gancho.adelanto), 'sin adelanto');
   }],
   ['Ajuste', 'Un ajuste de ritmo rápido ya no prende el zoom; cambiar el gancho a directo saca el adelanto', async () => {
@@ -1096,12 +1097,10 @@ casos.push(
     const p2 = w2.claude.pedidos.find((x) => x.herramienta.name === 'decidir_portada').usuario;
     yes(/Territorio del proyecto: Tigre/.test(p2) && !/Boulogne|San Isidro/.test(p2), 'con territorio de Ajustes manda ese y no se manda la investigación');
   }],
-  ['Portadas', 'El logo del proyecto pasa a portada.chango.logo; sin logo no hay campo', async () => {
+  ['Portadas', 'Sin logo: aunque ACM mande uno (hoy es un retrato), portada.chango no lleva el campo logo', async () => {
     const ctx = { territorio: 'San Isidro', nombre: 'P', foto_dirigente: '', portada_refs: [] };
     const con = await armarConPortada(mundoPortada(), { ctx: { ...ctx, logo: 'data:image/png;base64,LL' } });
-    yes(con.every((r) => r.portada.chango.logo === 'data:image/png;base64,LL'), 'el logo viaja en cada versión');
-    const sin = await armarConPortada(mundoPortada(), { ctx });
-    yes(sin.every((r) => r.portada.chango && !('logo' in r.portada.chango)), 'sin logo, sin campo');
+    yes(con.every((r) => r.portada.chango && !('logo' in r.portada.chango)), 'el logo se ignora');
   }],
   ['Portadas', 'Los errores nunca frenan la edición: sin FAL_KEY, Wikimedia caída, Claude caído, fal con una versión fallada', async () => {
     const w1 = mundoPortada(); const sinKey = await armarConPortada(w1, { env: { PORTADA_FONDO_IA: '1' } });
@@ -1125,13 +1124,13 @@ casos.push(
   ['Portadas', 'ACM → editor: el contexto trae territorio, nombre, foto del dirigente y portada_refs', async () => {
     const fetchFn = async () => new Response(JSON.stringify({ aprendizajes: [], territorio: 'Boulogne', nombre: 'Posse', foto_dirigente: 'data:image/jpeg;base64,QQ', portada_refs: [{ lugar: 'plaza', imagen_url: 'u', si: 1, no: 0 }] }), { status: 200 });
     const c = await crearAcm({ url: 'http://acm.test', token: 't', fetchFn }).contexto(1, 2);
-    eq(c.portada, { territorio: 'Boulogne', nombre: 'Posse', foto_dirigente: 'data:image/jpeg;base64,QQ', portada_refs: [{ lugar: 'plaza', imagen_url: 'u', si: 1, no: 0 }], logo: '', barrio: '', investigacion: '' }, 'portada del contexto');
+    eq(c.portada, { territorio: 'Boulogne', nombre: 'Posse', foto_dirigente: 'data:image/jpeg;base64,QQ', portada_refs: [{ lugar: 'plaza', imagen_url: 'u', si: 1, no: 0 }], barrio: '', investigacion: '' }, 'portada del contexto');
     const vacio = await crearAcm({ url: 'http://acm.test', token: 't', fetchFn: async () => new Response('{}', { status: 200 }) }).contexto(1);
-    eq(vacio.portada, { territorio: '', nombre: '', foto_dirigente: '', portada_refs: [], logo: '', barrio: '', investigacion: '' }, 'sin datos, vacío');
+    eq(vacio.portada, { territorio: '', nombre: '', foto_dirigente: '', portada_refs: [], barrio: '', investigacion: '' }, 'sin datos, vacío');
     const inv = ['Plan de seguridad: cámaras en las esquinas', 'Distrito: San Isidro, partido del norte del GBA', 'x'.repeat(2000)];
     const f2 = async () => new Response(JSON.stringify({ territorio: '', logo: 'data:image/png;base64,LL', marca: { etiqueta: 'Boulogne' }, investigacion: inv }), { status: 200 });
     const c2 = (await crearAcm({ url: 'http://acm.test', token: 't', fetchFn: f2 }).contexto(1, 2)).portada;
-    yes(c2.logo === 'data:image/png;base64,LL' && c2.barrio === 'Boulogne', 'logo y barrio del crudo');
+    yes(!('logo' in c2) && c2.barrio === 'Boulogne', 'el logo de ACM no pasa; el barrio sí');
     yes(c2.investigacion.length <= 1500 && c2.investigacion.startsWith('Distrito: San Isidro'), 'resumen de la investigación recortado, lo del lugar primero');
     eq(normLugar('  Catedral   de SAN Isidro Ñandú '), 'catedral de san isidro nandu', 'normaliza sin tildes');
   }],
@@ -1427,7 +1426,7 @@ casos.push(
       const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { ...mo, datos: mo.datos }, transcripcion: FX21.transcripcion, aprendizajes: [] });
       eq(rs.length, 3, 'tres versiones');
       for (const r of rs) {
-        if (r.variables.gancho === 'directo') continue; // el reparto lo pidió así
+        yes(r.variables.gancho !== 'directo', 'ninguna versión directa');
         yes(r.gancho.adelanto || r.gancho.texto, `momento ${mo.id}: una versión con gancho quedó sin gancho (${JSON.stringify(r.gancho)})`);
       }
       yes(rs.some((r) => r.gancho.adelanto), `momento ${mo.id}: hay adelanto real`);
@@ -1439,7 +1438,6 @@ casos.push(
     for (const semilla of [0, 1, 2, 3]) {
       const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { id: semilla, idx: semilla, inicio_s: 20, fin_s: 40, datos: { tema: 'el asado' } }, transcripcion: { palabras: mudo }, aprendizajes: [] });
       for (const r of rs) {
-        if (r.variables.gancho === 'directo') continue;
         eq(r.variables.gancho, 'pregunta', 'el gancho de cartel'); yes(r.gancho.texto && !r.gancho.adelanto, 'con texto de cartel y sin adelanto');
       }
       yes(rs.some((r) => r.variables.gancho === 'pregunta'), 'la versión de «mejor» pasó a pregunta');
@@ -1498,8 +1496,75 @@ casos.push(
   }],
 );
 
+// el pedido que dejó el equipo en el crudo 60 de Posse (trabajo 21/22): minutos y un gancho
+const PEDIDO_60 = 'Queremos la parte desde el minuto 1:04 al 1:27 y del 1:45 al 2:06 Queremos un hook en blanco y negro';
+casos.push(
+  ['Pedido', 'Formatos de tiempo: «1:04 al 1:27», «del 1:45 a 2:06», «64 a 87 s», «min 1:04–1:27»; al revés o fuera del video se ignoran con aviso', async () => {
+    const ps = FX21.transcripcion.palabras;
+    for (const t of ['1:04 al 1:27', 'del 1:45 a 2:06', '64 a 87 s', 'min 1:04–1:27', 'de 1:04 hasta 1:27']) eq(rangosDelPedido(t, 133, ps).rangos.length, 1, `un rango en «${t}»`);
+    eq(rangosDelPedido('64 a 87 s', 133).rangos.map((r) => [r.inicio_s, r.fin_s]), [[64, 87]], 'segundos tal cual sin palabras');
+    const mal = rangosDelPedido('del 1:27 al 1:04 y del 5:00 al 6:00 y del 1:00 al 1:20', 133, ps);
+    eq(mal.rangos.length, 1, 'queda solo el válido'); eq(mal.avisos.length, 2, 'un aviso por cada uno ignorado');
+    yes(/al revés/.test(mal.avisos[0]) && /fuera del video/.test(mal.avisos[1]), `avisos: ${mal.avisos}`);
+    eq(rangosDelPedido('tomá la parte del asado, 3 a 5 personas', 133).rangos, [], 'números sueltos no son rangos');
+    eq(rangosDelPedido('del 1:00 al 1:30 y del 1:20 al 1:50', 133, ps).avisos.length, 1, 'los que se pisan: el segundo se ignora');
+  }],
+  ['Pedido', 'Crudo 60 (transcripción real): el pedido da exactamente 2 momentos ≈ 64–87 s y 105–126 s, sin llamar a Claude, con los bordes en límite de palabra', async () => {
+    const ps = FX21.transcripcion.palabras;
+    const claude = { async estructurado() { throw new Error('no se debe llamar a Claude'); } };
+    const res = await crearElegirMomentos({ claude })({ transcripcion: FX21.transcripcion, aprendizajes: [], buscar: PEDIDO_60 });
+    eq(res.momentos.length, 2, 'dos momentos');
+    const [a, b] = res.momentos;
+    yes(Math.abs(a.inicio_s - 64) <= 0.5 && Math.abs(a.fin_s - 87) <= 0.5 && Math.abs(b.inicio_s - 105) <= 0.5 && Math.abs(b.fin_s - 126) <= 0.5, `tiempos ${a.inicio_s}–${a.fin_s} y ${b.inicio_s}–${b.fin_s}`);
+    for (const m of res.momentos) {
+      yes(!ps.some((p) => p.inicio_s < m.inicio_s - 1e-6 && m.inicio_s < p.fin_s - 1e-6) && !ps.some((p) => p.inicio_s < m.fin_s - 1e-6 && m.fin_s < p.fin_s - 1e-6), 'no corta ninguna palabra');
+      yes(m.tema && m.motivo && m.estado === 'elegido' && m.pedido === true, 'con tema, motivo y elegido');
+    }
+    eq(res.notas, [], 'sin avisos');
+    console.log(`      crudo 60: ${a.inicio_s}–${a.fin_s} s y ${b.inicio_s}–${b.fin_s} s`);
+  }],
+  ['Pedido', 'Con públicos en el proyecto, los momentos del pedido se reparten por turno y llevan su público', async () => {
+    const publicos = [{ clave: 'a', nombre: 'A', descripcion: 'da' }, { clave: 'b', nombre: 'B', descripcion: 'db', estilo: { gancho: ['mejor'] } }];
+    const r = momentosDelPedido({ buscar: PEDIDO_60, palabras: FX21.transcripcion.palabras, duracion_s: 133.2, publicos });
+    eq(r.momentos.map((m) => m.publico), ['a', 'b'], 'turnos');
+    yes(r.momentos[1].publico_estilo?.gancho?.[0] === 'mejor', 'el estilo viaja');
+  }],
+  ['Pedido', 'Gancho pedido: «en blanco y negro» / «B/N» / «lo mejor primero» → mejor; «con cartel» → pregunta; las 3 versiones de cada momento llevan ese gancho', async () => {
+    eq([ganchoDelPedido(PEDIDO_60), ganchoDelPedido('quiero B/N'), ganchoDelPedido('lo mejor primero'), ganchoDelPedido('con cartel'), ganchoDelPedido('preguntas de los vecinos'), ganchoDelPedido('')], ['mejor', 'mejor', 'mejor', 'pregunta', null, null], 'lectura del pedido');
+    for (const [pedido, esperado] of [['mejor', 'mejor'], ['pregunta', 'pregunta']]) {
+      for (const mo of FX21.momentos) {
+        const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { ...mo, datos: mo.datos }, transcripcion: FX21.transcripcion, aprendizajes: [], gancho_pedido: pedido });
+        eq(rs.map((r) => r.variables.gancho), [esperado, esperado, esperado], `momento ${mo.id}: las 3 con ${esperado}`);
+        if (esperado === 'mejor') yes(rs.every((r) => r.gancho.adelanto), 'con el adelanto real (el B/N)');
+      }
+    }
+    // el pipeline completo: ACM manda el pedido y las recetas se arman con ese gancho
+    const pedidosGancho = [];
+    const m = await montar({ acmOpc: { buscar: PEDIDO_60 }, estudioOpc: { palabras: FX21.transcripcion.palabras },
+      hooks: { elegirMomentos: async () => [{ inicio_s: 64, fin_s: 87, tema: 't' }], armarRecetas: async (a) => { pedidosGancho.push(a.gancho_pedido); return [{ id: 'r' }]; }, revisar: async () => ({ review: 'aprobado' }) } });
+    try {
+      m.editor.runner.arrancar({ cadaMs: 20 });
+      const id = (await (await post(m, '/trabajos', { ...TRABAJO, duracion_s: 133.2 })).json()).id;
+      await esperarEstado(m, id, ['listo', 'error']);
+      eq(pedidosGancho, ['mejor'], 'el corredor pasa el gancho del pedido');
+    } finally { await m.fin(); }
+  }],
+  ['Pedido', 'Sin pedido de gancho ninguna versión sale «directo» (todas llevan gancho), y un estilo que solo deja directo no rompe nada', async () => {
+    yes(!GANCHOS_DE_PRUEBA.includes('directo'), 'el reparto de prueba no incluye directo');
+    for (const mo of FX21.momentos) {
+      const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { ...mo, datos: mo.datos }, transcripcion: FX21.transcripcion, aprendizajes: [] });
+      yes(rs.every((r) => r.variables.gancho !== 'directo' && (r.gancho.adelanto || r.gancho.texto)), `momento ${mo.id}: todas con gancho (${rs.map((r) => r.variables.gancho)})`);
+    }
+    for (const semilla of [0, 1, 2, 3, 4]) {
+      yes(elegirVariables({ semilla, aprendizajes: [{ gancho: 'directo' }] }).every((v) => v.gancho !== 'directo'), 'ni siquiera lo aprendido lo trae de vuelta');
+      yes(elegirVariables({ semilla, estilo: { gancho: ['pregunta', 'directo'] } }).every((v) => v.gancho === 'pregunta'), 'el estilo limita: queda pregunta');
+      yes(elegirVariables({ semilla, estilo: { gancho: ['directo'] } }).every((v) => v.gancho === 'directo'), 'si el estilo solo deja directo, se respeta');
+    }
+  }],
+);
+
 // el crudo ya procesado: se reusa todo salvo recetas y edición, salvo que el pedido traiga rehacer_momentos
-async function tuberiaReuso(segundo = {}) {
+async function tuberiaReuso(segundo = {}, { buscar = '' } = {}) {
   const c = { mirar: 0, elegir: 0, recetas: 0 }, logs = [];
   const hooks = {
     mirarVideo: async () => { c.mirar++; return { version: 1, registro: [], confirmados: [], descartados: [], buscar: '', uso: { entrada: 1, salida: 1, llamadas: 1 } }; },
@@ -1507,12 +1572,14 @@ async function tuberiaReuso(segundo = {}) {
     armarRecetas: async () => { c.recetas++; return [{ id: 'rapido' }]; },
     revisar: async () => ({ review: 'aprobado' }),
   };
-  const m = await montar({ hooks, estudioOpc: { palabras: PALABRAS.slice(0, 40) }, log: (x) => logs.push(x) });
+  const acmOpc = { buscar: '' };
+  const m = await montar({ hooks, acmOpc, estudioOpc: { palabras: PALABRAS.slice(0, 40) }, log: (x) => logs.push(x) });
   try {
     m.editor.runner.arrancar({ cadaMs: 20 });
     const id1 = (await (await post(m, '/trabajos', TRABAJO)).json()).id;
     eq((await esperarEstado(m, id1, ['listo', 'error'])).estado, 'listo', 'el primero termina');
     const antes = { ...c, transcribir: m.est.pedidos('/v1/transcribir').length };
+    acmOpc.buscar = buscar;
     const id2 = (await (await post(m, '/trabajos', { ...TRABAJO, ...segundo })).json()).id;
     yes(id2 !== id1, 'trabajo nuevo');
     eq((await esperarEstado(m, id2, ['listo', 'error'])).estado, 'listo', 'el segundo termina');
@@ -1526,10 +1593,16 @@ casos.push(
     eq([r.despues.transcribir - r.antes.transcribir, r.despues.mirar - r.antes.mirar, r.despues.elegir - r.antes.elegir, r.despues.recetas - r.antes.recetas], [0, 0, 0, 2], 'solo recetas (una por momento)');
     yes(r.logs.some((l) => l === `[trabajo ${r.id2}] reusa transcripción y momentos del trabajo ${r.id1}`), `log: ${r.logs.join(' | ')}`);
   }],
-  ['Reuso', 'Con rehacer_momentos: true se hace todo de nuevo (transcribir, mirar y elegir momentos)', async () => {
+  ['Reuso', 'Con rehacer_momentos: true se reusan la transcripción y el registro visual y solo se vuelven a elegir los momentos', async () => {
     const r = await tuberiaReuso({ rehacer_momentos: true });
-    eq([r.despues.transcribir - r.antes.transcribir, r.despues.mirar - r.antes.mirar, r.despues.elegir - r.antes.elegir], [1, 1, 1], 'todo otra vez');
-    yes(!r.logs.some((l) => /reusa transcripción/.test(l)), 'sin mensaje de reuso');
+    eq([r.despues.transcribir - r.antes.transcribir, r.despues.mirar - r.antes.mirar, r.despues.elegir - r.antes.elegir, r.despues.recetas - r.antes.recetas], [0, 0, 1, 2], 'no transcribe ni mira; elige de nuevo');
+    yes(r.logs.some((l) => l === `[trabajo ${r.id2}] reusa transcripción y registro visual del trabajo ${r.id1}; vuelve a elegir los momentos`), `log: ${r.logs.join(' | ')}`);
+  }],
+  ['Reuso', 'Un pedido con minutos que no coinciden con los momentos guardados vuelve a elegir momentos (sin transcribir); si coinciden, los conserva', async () => {
+    const r = await tuberiaReuso({}, { buscar: 'Queremos el tramo del 0:20 al 0:32' });
+    eq([r.despues.transcribir - r.antes.transcribir, r.despues.mirar - r.antes.mirar, r.despues.elegir - r.antes.elegir], [0, 0, 1], 'los guardados eran otros: solo se vuelve a elegir');
+    const q = await tuberiaReuso({}, { buscar: 'del 0:00 al 0:12 y del 0:20 al 0:32' });
+    eq([q.despues.transcribir - q.antes.transcribir, q.despues.elegir - q.antes.elegir], [0, 0], 'coinciden con los guardados: se reusan');
   }],
 );
 

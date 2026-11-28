@@ -15,6 +15,7 @@ import { repo, TERMINALES } from './db.js';
 import { corregirReceta as corregirPorDefecto } from './analista.js';
 import { ajustePorPalabras, aplicarAjuste } from './ajuste.js';
 import { notasDe } from './mirar.js';
+import { rangosDelPedido, ganchoDelPedido } from './pedido.js';
 import { usoDelTrabajo, resumirUso } from './claude.js';
 
 // lo que el Estudio no conoce (su esquema es estricto) se saca antes de mandarle la receta
@@ -74,17 +75,23 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
   }
 
   // Un crudo que el editor ya procesó (trabajo anterior con transcripción y momentos guardados): se reusan la transcripción, lo que se miró del video y los
-  // momentos elegidos, y solo se arman recetas y se edita. Con `rehacer_momentos: true` en el pedido se hace todo de nuevo. Los clip_id llevan el trabajo nuevo.
+  // momentos elegidos, y solo se arman recetas y se edita. Con `rehacer_momentos: true` en el pedido —o si el pedido trae minutos y los momentos guardados
+  // no coinciden con esos rangos, o cambió «qué buscar»— se reusan solo la transcripción y el registro visual y se vuelven a elegir los momentos.
   function reusarDelPrevio(t, buscar = '') {
-    if (t.rehacer_momentos || t.transcripcion || R.momentos(t.id).length) return t;
+    if (t.transcripcion || R.momentos(t.id).length) return t;
     const pid = R.previoReusable(t.id);
     if (!pid) return t;
-    const p = R.trabajo(pid);
-    if ((p.visual?.buscar || '') !== buscar) return t; // cambió «qué buscar»: los momentos dependen de eso, se rehace todo (el registro visual se reusa en mirando)
+    const p = R.trabajo(pid), previos = R.momentos(pid);
+    const rangos = rangosDelPedido(buscar, p.transcripcion?.duracion_s || t.duracion_s, p.transcripcion?.palabras || []).rangos;
+    const mismoBuscar = rangos.length > 0 || (p.visual?.buscar || '') === buscar; // cambió «qué buscar»: el registro visual se rehace en mirando (con el anterior de base)
+    const coinciden = !rangos.length || (previos.length === rangos.length && rangos.every((r, i) => Math.abs(previos[i].inicio_s - r.inicio_s) < 1.5 && Math.abs(previos[i].fin_s - r.fin_s) < 1.5));
+    const conservar = !t.rehacer_momentos && mismoBuscar && coinciden;
     R.guardarTranscripcion(t.id, p.transcripcion);
-    if (p.visual) R.guardarVisual(t.id, { ...p.visual, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] });
-    R.momentos(pid).forEach((m) => R.guardarMomento(t.id, m.idx, `c${t.reel_id}-${t.id}-${m.idx + 1}`, m.inicio_s, m.fin_s, m.datos, m.estado));
-    log(`[trabajo ${t.id}] reusa transcripción y momentos del trabajo ${pid}`);
+    if (p.visual && mismoBuscar) R.guardarVisual(t.id, { ...p.visual, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] });
+    if (conservar) {
+      previos.forEach((m) => R.guardarMomento(t.id, m.idx, `c${t.reel_id}-${t.id}-${m.idx + 1}`, m.inicio_s, m.fin_s, m.datos, m.estado));
+      log(`[trabajo ${t.id}] reusa transcripción y momentos del trabajo ${pid}`);
+    } else log(`[trabajo ${t.id}] reusa transcripción${p.visual && mismoBuscar ? ' y registro visual' : ''} del trabajo ${pid}; vuelve a elegir los momentos`);
     return R.trabajo(t.id);
   }
 
@@ -95,7 +102,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     try {
       if (t.visual) return t.visual;
       const previo = R.visualPrevio(t.reel_id, t.id);
-      if (previo && previo.buscar === buscar && !t.rehacer_momentos) { const v = { ...previo, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] }; R.guardarVisual(t.id, v); return v; }
+      if (previo && previo.buscar === buscar) { const v = { ...previo, uso: { entrada: 0, salida: 0, llamadas: 0, reusado: true }, notas_momentos: [] }; R.guardarVisual(t.id, v); return v; }
       await etapa(t, 'mirando');
       const v = await mirarVideo({ trabajo: t, transcripcion, descripcion, buscar, previo, progreso: (x) => R.estado(t.id, 'mirando', x) });
       R.guardarVisual(t.id, v);
@@ -115,7 +122,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     if (ms.length) return ms; // retomado: se reusan (el clip_id no cambia)
     await etapa(t, 'buscando_momentos');
     const res = (await elegirMomentos({ trabajo: t, transcripcion, aprendizajes, investigacion, publicos, pedidos, publicoCrudo, visual: vis, descripcion: ctx.descripcion || '', buscar: ctx.buscar || '' })) || [];
-    if (!Array.isArray(res) && res.notas?.length && vis) { notas.push(...res.notas); R.guardarVisual(t.id, { ...vis, notas_momentos: res.notas }); }
+    if (!Array.isArray(res) && res.notas?.length) { notas.push(...res.notas); if (vis) R.guardarVisual(t.id, { ...vis, notas_momentos: res.notas }); }
     const elegidos = Array.isArray(res) ? res : res.momentos || [];
     if (!Array.isArray(res) && !elegidos.length && res.motivo) motivoSinMomentos = res.motivo;
     elegidos.forEach((m, i) => {
@@ -129,12 +136,12 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     return ms;
   }
 
-  async function armar(t, ms, transcripcion, aprendizajes, marca = {}, porPublico = {}, pedidos, ejemplosTextos = [], portada = {}) {
+  async function armar(t, ms, transcripcion, aprendizajes, marca = {}, porPublico = {}, pedidos, ejemplosTextos = [], portada = {}, ganchoPedido = null) {
     // cada fragmento se arma con lo aprendido de SU público; si ese público todavía no aprendió nada, con lo del proyecto
     const delPublico = (m) => { const a = porPublico[m.datos?.publico]; return a && Object.keys(a).length ? [a] : aprendizajes; };
     if (R.ediciones(t.id).length) return;
     for (const m of ms.filter((x) => x.estado !== 'candidato')) {
-      const recetas = ((await armarRecetas({ trabajo: t, momento: m, transcripcion, aprendizajes: delPublico(m), marca, pedidos, ejemplosTextos, portada: { ...portada, project_id: t.project_id } })) || []).slice(0, MAX_RECETAS);
+      const recetas = ((await armarRecetas({ trabajo: t, momento: m, transcripcion, aprendizajes: delPublico(m), marca, pedidos, ejemplosTextos, portada: { ...portada, project_id: t.project_id }, ...(ganchoPedido ? { gancho_pedido: ganchoPedido } : {}) })) || []).slice(0, MAX_RECETAS);
       recetas.forEach((r, i) => R.guardarEdicion(t.id, m.id, i, r));
     }
   }
@@ -296,12 +303,14 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
       t = reusarDelPrevio(t, ctx.buscar || '');
       const transcripcion = await transcribir(t);
       t = R.trabajo(id);
-      const vis = mirarVideo ? await mirando(t, transcripcion, ctx) : null;
+      // con minutos en el pedido los momentos ya están dichos: no se busca nada en el video (saldría «No encontramos» por un pedido que no es de contenido)
+      const pideMinutos = rangosDelPedido(ctx.buscar, transcripcion.duracion_s || t.duracion_s, transcripcion.palabras || []).rangos.length > 0;
+      const vis = mirarVideo && !pideMinutos ? await mirando(t, transcripcion, ctx) : null;
       if (vis) { t = R.trabajo(id); notas = notasDe(vis); }
       const ms = await momentos(t, transcripcion, aprendizajes, investigacion, publicos, pedidos, ctx.publicoCrudo ?? null, vis, ctx);
       const conNotas = (s) => (notas.length ? `${s}. ${notas.join(' ')}` : s).slice(0, 700);
       if (!ms.length) { await etapa(t, 'sin_momentos', conNotas(motivoSinMomentos || 'No encontramos momentos para recortar en este video')); return R.trabajo(id); }
-      await armar(t, ms, transcripcion, aprendizajes, marca, porPublico, pedidos, ejemplosTextos, ctx.portada ?? {});
+      await armar(t, ms, transcripcion, aprendizajes, marca, porPublico, pedidos, ejemplosTextos, ctx.portada ?? {}, ganchoDelPedido(ctx.buscar));
       if (!R.ediciones(t.id).length) { await etapa(t, 'sin_momentos', 'Hay momentos pero ninguna receta para editarlos'); return R.trabajo(id); }
       await editar(t, ms, transcripcion);
       await etapa(t, 'revisando');

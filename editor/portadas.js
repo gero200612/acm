@@ -342,7 +342,8 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
 
   // fondo_tipo: 'foto' (real, el Estudio la desenfoca y la tiñe con `luz`) o 'ia' (ya generada). luz y plano son los realmente usados.
   const changoDe = ({ fondo_url, fondo_tipo, luz, plano, v, ctx, referencia }) => ({
-    fondo_url, fondo_tipo, luz, plano, linea1: v.linea1, linea2: v.linea2, lado: v.lado, nombre: ctx.nombre || '', ...(ctx.foto_dirigente ? { foto_dirigente: ctx.foto_dirigente } : {}), ...(ctx.logo ? { logo: ctx.logo } : {}), referencia,
+    fondo_url, fondo_tipo, luz, plano, linea1: v.linea1, linea2: v.linea2, lado: v.lado, nombre: ctx.nombre || '', ...(ctx.foto_dirigente ? { foto_dirigente: ctx.foto_dirigente } : {}), referencia,
+    // sin `logo`: lo que ACM manda como imagen del proyecto es un retrato, no un logo; se ignora hasta que haya un campo de logo propio (ctx.logo se descarta a propósito)
   });
 
   // Devuelve, por versión: { chango, luz, plano } o { motivo }. Primero se reusan fondos del banco del proyecto; solo lo que falta se busca y se prepara.

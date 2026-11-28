@@ -2,6 +2,7 @@
 import { MODELOS } from './claude.js';
 import { SYSTEM_MOMENTOS, SYSTEM_VISUAL, HERRAMIENTA_MOMENTOS, herramientaMomentos, usuarioMomentos, mmss } from './prompts.js';
 import { normalizarAprendizajes } from './recetas.js';
+import { momentosDelPedido } from './pedido.js';
 import { PAUSA_FRASE_S, cierraFrase, finDeFrase, inicioDeFrase } from './frases.js';
 
 export const MIN_S = 12, MAX_S = 90, MAX_EDITADOS = 15;
@@ -100,10 +101,14 @@ export function validarMomentos(propuestos, palabras, { publicos = [], visual = 
 // Devuelve { momentos: [{ inicio_s, fin_s, tema, motivo, actualidad, interes, estado: 'elegido'|'candidato' }], motivo }.
 // El corredor guarda todos; edita solo los «elegido» (hasta 15). Sin momentos válidos, `motivo` dice por qué.
 export function crearElegirMomentos({ claude, modelo = MODELOS.momentos } = {}) {
-  return async ({ palabras, transcripcion, investigacion = [], aprendizajes, publicos = [], pedidos, publicoCrudo = null, visual = null, descripcion = '', buscar = '' } = {}) => {
+  return async ({ trabajo, palabras, transcripcion, investigacion = [], aprendizajes, publicos = [], pedidos, publicoCrudo = null, visual = null, descripcion = '', buscar = '' } = {}) => {
     palabras = palabras || transcripcion?.palabras || [];
+    // si el pedido del equipo trae minutos («del 1:04 al 1:27»), esos rangos SON los momentos: Claude no elige otros
+    const delPedido = momentosDelPedido({ buscar, palabras, duracion_s: transcripcion?.duracion_s || trabajo?.duracion_s || palabras.at(-1)?.fin_s || 0, publicos });
+    if (delPedido.momentos.length) return { momentos: delPedido.momentos, motivo: '', notas: delPedido.avisos };
+    const avisosPedido = delPedido.avisos;
     const hayRegistro = (visual?.registro?.length || 0) > 0, confirmados = visual?.confirmados || [];
-    if (!palabras.length && !hayRegistro) return { momentos: [], motivo: 'El video no tiene habla: no hay momentos para recortar' };
+    if (!palabras.length && !hayRegistro) return { momentos: [], motivo: 'El video no tiene habla: no hay momentos para recortar', notas: avisosPedido };
     const resp = await claude.estructurado({
       modelo, system: hayRegistro ? SYSTEM_MOMENTOS + SYSTEM_VISUAL : SYSTEM_MOMENTOS, herramienta: publicos.length ? herramientaMomentos(publicos) : HERRAMIENTA_MOMENTOS,
       usuario: usuarioMomentos({ palabras, investigacion, aprendizajes: normalizarAprendizajes(aprendizajes), publicos, pedidos, publicoCrudo, visual, descripcion, buscar }),
@@ -115,9 +120,9 @@ export function crearElegirMomentos({ claude, modelo = MODELOS.momentos } = {}) 
       const d = descartados.find((x) => x.momento?.pedido && toca(x.momento, c));
       return `Encontramos ${c.que || 'lo pedido'} en ${mmss(c.desde_s)} pero no lo elegimos: ${String(resp?.sin_usar || '').trim() || (d ? `no pasó la validación (${d.motivo})` : 'no quedó entre los momentos elegidos')}.`;
     });
-    if (!propuestos.length) return { momentos: [], motivo: 'No encontramos momentos que valgan la pena como recorte en este video', notas: sinConfirmar([], []) };
+    if (!propuestos.length) return { momentos: [], motivo: 'No encontramos momentos que valgan la pena como recorte en este video', notas: [...avisosPedido, ...sinConfirmar([], [])] };
     const { validos, descartados } = validarMomentos(propuestos, palabras, { publicos, visual: hayRegistro });
-    const notas = sinConfirmar(validos, descartados);
+    const notas = [...avisosPedido, ...sinConfirmar(validos, descartados)];
     if (!validos.length) {
       const razones = [...new Set(descartados.map((d) => d.causa))].join(', ');
       return { momentos: [], motivo: `Se propusieron ${propuestos.length} momentos pero ninguno sirve (${razones})`, descartados, notas };

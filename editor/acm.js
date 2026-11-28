@@ -43,7 +43,8 @@ export function crearAcm({ url, token, reintentos = 3, esperaMs = 1000, fetchFn 
           // lo que el equipo escribió al subir el crudo: de qué es y qué buscar adentro
           // para las portadas estilo Chango: territorio, nombre del proyecto, foto del dirigente y banco de fotos de referencia
           portada: { territorio: typeof j.territorio === 'string' ? j.territorio : '', nombre: typeof j.nombre === 'string' ? j.nombre : '', foto_dirigente: typeof j.foto_dirigente === 'string' ? j.foto_dirigente : '', portada_refs: Array.isArray(j.portada_refs) ? j.portada_refs : [],
-            logo: typeof j.logo === 'string' ? j.logo : '', barrio: typeof j.marca?.etiqueta === 'string' ? j.marca.etiqueta : '', investigacion: resumenLugar(j.investigacion) },
+            // sin `logo`: la imagen del proyecto en ACM es un retrato, no un logo; vuelve cuando ACM tenga un campo de logo propio
+            barrio: typeof j.marca?.etiqueta === 'string' ? j.marca.etiqueta : '', investigacion: resumenLugar(j.investigacion) },
           descripcion: typeof j.descripcion === 'string' ? j.descripcion : '', buscar: typeof j.buscar === 'string' ? j.buscar : '' };
       } catch { return { aprendizajes: [], investigacion: [] }; }
     },
