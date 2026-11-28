@@ -24,6 +24,7 @@ import { Readable } from 'node:stream';
 import { crearPortadas, resolucionDe, buscarOpenverse, claveDeFoto, normLugar, bajar, urlPermitida, dimensiones, ipPrivada, bajarSeguro, lookupFijado } from './portadas.js';
 import { crearBancoFondos, crearCacheBusquedas } from './fondos.js';
 import { lineasDePortada } from './recetas.js';
+import { directoSeguro } from './portadas.js';
 const FX21 = JSON.parse(fs.readFileSync(new URL('./banco-datos/trabajo21.json', import.meta.url), 'utf8')); // trabajo 21 real (crudo 60 de Posse, 133 s): transcripción y 2 momentos
 
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: dio ${JSON.stringify(a)}, se esperaba ${JSON.stringify(b)}`); };
@@ -1011,6 +1012,9 @@ casos.push(
     eq(lineasDePortada({ portada_linea1: 'Lo que propone Posse para la', portada_linea2: '707' }), { linea1: '', linea2: '707' }, 'frase larga cortada: sin línea 1');
     eq(lineasDePortada({ portada_linea1: 'Así quedó la 707', portada_linea2: '707' }), { linea1: '', linea2: '707' }, 'línea 1 que repite la 2: sin línea 1');
     eq(lineasDePortada({ portada_linea1: '¿Y la', portada_linea2: '707?' }), { linea1: '¿Y la', linea2: '707?' }, '«¿Y LA / 707?» queda');
+    // SSRF: al Estudio no le llega una miniatura de un sitio cualquiera como fondo sin banco
+    eq([directoSeguro('https://www.quepasaweb.com.ar/x.jpg'), directoSeguro('http://upload.wikimedia.org/a.jpg'), directoSeguro('')], ['', '', ''], 'sitio cualquiera o http: no');
+    yes(directoSeguro('https://upload.wikimedia.org/wikipedia/commons/a/ab/x.jpg') !== '', 'Wikimedia sí');
     eq(lineasDePortada({ portada_linea1: 'Obra', portada_linea2: 'obra' }).linea1, '', 'la línea 1 no repite la 2');
   }],
   ['Portadas', 'Camino de IA (PORTADA_FONDO_IA=1): receta.portada.chango según el contrato, un fondo por versión en fal con foto como data-URI, luz y plano de las variables', async () => {
@@ -1507,7 +1511,7 @@ const cincoWeb = [0, 1, 2, 3, 4].map(() => ({}));
 casos.push(
   ['Fuentes de fotos', 'SearXNG va primero (GET /search images json es-AR): con 3 usables no se consulta Wikimedia ni Openverse; fuente web/<dominio>; la original baja SOLO por bajarSeguro; las 3 versiones usan fotos originales distintas', async () => {
     const w = mundoPortada({ searx: cincoWeb });
-    const rs = await armarConPortada(w, { env: SX });
+    const rs = await armarConPortada(w, { env: SX, banco: bancoDeFondos().banco, ctx: CTX(1) });
     const q = new URL(w.searxUrls[0]).searchParams;
     eq([q.get('categories'), q.get('format'), q.get('language'), q.get('safesearch')], ['images', 'json', 'es-AR', '1'], 'parámetros');
     yes(!w.llamadas.some((l) => /wikimedia\.org\/w\/api|openverse/.test(l)), `sin Wikimedia ni Openverse: ${w.llamadas}`);
@@ -1546,16 +1550,16 @@ casos.push(
   }],
   ['Fuentes de fotos', 'Escena con 1 sola foto usable: la foto + 2 fondos generados con IA distintos; un LUGAR con 1 foto repite la foto (no se inventa); sin FAL_KEY la escena repite', async () => {
     const w = mundoPortada({ searx: [{}], wiki: [], brave: [], decision: decision707 });
-    const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' } });
+    const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' }, banco: bancoDeFondos().banco, ctx: CTX(1) });
     eq(rs.map((r) => r.portada.chango.fondo_tipo).sort(), ['foto', 'ia', 'ia'], '1 foto + 2 IA');
     eq(w.falBodies.length, 2, 'fal solo para las 2 que faltan');
     eq(new Set(w.falBodies.map((b) => b.prompt)).size, 2, 'cada una con su luz y plano');
     yes(w.falBodies.every((b) => /"707"/.test(b.prompt)), 'con el rótulo');
     const w2 = mundoPortada({ searx: [{}], wiki: [], brave: [] });
-    const r2 = await armarConPortada(w2, { env: { ...SX, FAL_KEY: 'k-fal' } });
+    const r2 = await armarConPortada(w2, { env: { ...SX, FAL_KEY: 'k-fal' }, banco: bancoDeFondos().banco, ctx: CTX(1) });
     eq([w2.falBodies.length, r2.every((r) => r.portada.chango.fondo_tipo === 'foto')], [0, true], 'lugar: repite la foto sin IA');
     const w3 = mundoPortada({ searx: [{}], wiki: [], brave: [], decision: decision707 });
-    const r3 = await armarConPortada(w3, { env: SX });
+    const r3 = await armarConPortada(w3, { env: SX, banco: bancoDeFondos().banco, ctx: CTX(1) });
     eq([w3.falBodies.length, r3.every((r) => r.portada.chango.fondo_tipo === 'foto')], [0, true], 'sin FAL_KEY la escena repite');
   }],
   ['Fondos', 'Reuso por rótulo: el banco tiene fondos del «colectivo linea 707» y el momento nombra otro lugar con rótulo «707»: cuentan como el mismo lugar (también los viejos sin rótulo); se guarda el rótulo; sin repetir foto dentro del momento ni usados en 7 días', async () => {

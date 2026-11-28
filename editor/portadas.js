@@ -153,6 +153,9 @@ const extDe = (tipo) => ({ 'image/png': 'png', 'image/webp': 'webp' })[tipo] || 
 // Un host que empieza con «.» vale también para sus subdominios.
 export const HOSTS_FOTO = ['upload.wikimedia.org', 'commons.wikimedia.org', 'imgs.search.brave.com', 'api.openverse.org'];
 export const HOSTS_FAL = ['.fal.media'];
+// Lo que se le pasa al Estudio como URL de fondo SIN banco: solo hosts conocidos (lista HOSTS_FOTO). Una URL de un sitio cualquiera
+// (resultado web de SearXNG) nunca viaja tal cual: si el banco no puede guardar la imagen, ese candidato no sirve sin banco.
+export const directoSeguro = (url) => (url && urlPermitida(url) ? url : '');
 export function urlPermitida(url, hosts = HOSTS_FOTO) {
   try {
     const x = new URL(String(url));
@@ -272,11 +275,11 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     const bajarLista = (lista) => Promise.all(lista.map(async (c) => {
       // host conocido: bajar directo; cualquier otro https (SearXNG, la original de Brave): bajarSeguro, y si falla, la miniatura. fondo_directo = URL que el Estudio puede bajar sin banco
       if (urlPermitida(c.imagen_url)) { try { return { ...c, fondo_directo: c.imagen_url, ...(await bajar(c.imagen_url, fetchFn)) }; } catch { return null; } }
-      try { return { ...c, fondo_directo: c.respaldo_url || '', ...(await bajarSeguro(c.imagen_url, seguro)) }; }
+      try { return { ...c, fondo_directo: directoSeguro(c.respaldo_url), ...(await bajarSeguro(c.imagen_url, seguro)) }; }
       catch (e) {
         if (!c.respaldo_url) return null;
         log(`[portadas] no bajé la original (${e.message}); uso la miniatura`);
-        try { return { ...c, fondo_directo: c.respaldo_url, ...(c.respaldo_seguro ? await bajarSeguro(c.respaldo_url, seguro) : await bajar(c.respaldo_url, fetchFn)) }; } catch { return null; }
+        try { return { ...c, fondo_directo: directoSeguro(c.respaldo_url), ...(c.respaldo_seguro ? await bajarSeguro(c.respaldo_url, seguro) : await bajar(c.respaldo_url, fetchFn)) }; } catch { return null; }
       }
     }));
     // resolución mínima en el lado corto; y un tope de peso total para que el pedido a Claude entre
