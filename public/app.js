@@ -151,7 +151,7 @@ async function render() {
     else state.overview = await api('/api/overview');
     if (r.view === 'project') aplicarNombres();
   } catch (e) { if (e.message !== 'Sin sesión') { fail(e); location.hash = ''; } return; }
-  const head = r.view === 'users' ? `<div><h1 class="page-title">Usuarios</h1><p class="lead">${isGeneral() ? 'Quién entra a ACM y qué puede hacer.' : 'El equipo de contenido de tu dirigente: los editores dicen qué reel va y cuál no; las sombras solo suben crudos.'}</p></div><button class="btn primary" data-act="user-new">${icon('plus')} ${isGeneral() ? 'Nuevo usuario' : 'Sumar al equipo'}</button>` : r.view === 'lab' ? `<div><h1 class="page-title">Laboratorio</h1><p class="lead">Lo que hizo ACM paso a paso, el banco de pruebas y el control técnico de los reels.</p></div>` : r.view === 'project' ? projectHead(state.project) : `<div><h1 class="page-title">Inicio</h1><p class="lead">Todas las campañas, sus cuentas y lo que sale publicado.</p></div><button class="btn primary" data-act="new-project">${icon('plus')} Nuevo proyecto</button>`;
+  const head = r.view === 'users' ? `<div><h1 class="page-title">Usuarios</h1><p class="lead">${isGeneral() ? 'Quién entra a ACM y qué puede hacer.' : 'El equipo de contenido de tu dirigente: los editores dicen qué video va y cuál no; las sombras solo suben crudos.'}</p></div><button class="btn primary" data-act="user-new">${icon('plus')} ${isGeneral() ? 'Nuevo usuario' : 'Sumar al equipo'}</button>` : r.view === 'lab' ? `<div><h1 class="page-title">Laboratorio</h1><p class="lead">Lo que hizo ACM paso a paso, el banco de pruebas y el control técnico de los videos.</p></div>` : r.view === 'project' ? projectHead(state.project) : `<div><h1 class="page-title">Inicio</h1><p class="lead">Todas las campañas, sus cuentas y lo que sale publicado.</p></div><button class="btn primary" data-act="new-project">${icon('plus')} Nuevo proyecto</button>`;
   const body = r.view === 'users' ? usersView() : r.view === 'lab' ? labView(r.tab) : r.view === 'project' ? projectView(r.tab) : homeView();
   // los videos que ya estaban cargados se reusan: volver a dibujar la página no los deja en negro mientras recargan
   // (un mismo video puede estar dos veces, como en la Grilla: celu y compu)
@@ -218,7 +218,7 @@ function landingView() {
     <div class="hm-band"><div class="hm-track">${band}</div></div>
 
     <section class="hm-sec" id="hm-flujo">
-      <div class="hm-head hm-rev"><span class="hm-kick">Cómo funciona</span><h2>Del video crudo al reel publicado</h2><p>El equipo sube lo que grabó. ACM encuentra los mejores momentos, arma varias versiones y las deja listas para aprobar.</p></div>
+      <div class="hm-head hm-rev"><span class="hm-kick">Cómo funciona</span><h2>Del video crudo al video publicado</h2><p>El equipo sube lo que grabó. ACM encuentra los mejores momentos, arma varias versiones y las deja listas para aprobar.</p></div>
       <div class="hm-flow">
         <div class="hm-raw hm-rev"><div class="hm-raw-strip">${[5, 9, 4, 12, 7, 1, 6, 11].map((i) => `<img src="${LD(`r${i}.jpg`)}" alt="" loading="lazy">`).join('')}</div><div class="hm-raw-cap"><span class="hm-dot-rec"></span>Crudo · 1 h 12 min</div></div>
         <div class="hm-arrow hm-rev">${icon('right', 22)}</div>
@@ -295,7 +295,7 @@ function loginView() {
       <div class="lg-copy">
         <h1>Tus campañas en redes, de punta a punta.</h1>
         <ul class="lg-points">
-          <li><span>1</span><div><b>Del crudo al reel</b>Subís el video tal como se grabó y salen versiones editadas listas para publicar.</div></li>
+          <li><span>1</span><div><b>Del crudo al video</b>Subís el video tal como se grabó y salen versiones editadas listas para publicar.</div></li>
           <li><span>2</span><div><b>El equipo aprueba</b>Cada versión se revisa, se comenta en el segundo exacto y se aprueba.</div></li>
           <li><span>3</span><div><b>Publica y mide</b>Instagram, Facebook, TikTok y YouTube, con su calendario y sus números.</div></li>
         </ul>
@@ -329,7 +329,7 @@ function homeView() {
   const kpis = `<div class="home-kpis">
     <div><span class="lbl">Proyectos</span><b>${P.length}</b><span class="sub">${fmt(sum('padron'))} personas en los padrones</span></div>
     <div><span class="lbl">Cuentas conectadas</span><b>${sum('accounts_live')}<small>/${sum('accounts')}</small></b><span class="sub">en ${O.networks.length} redes</span></div>
-    <div><span class="lbl">Reels</span><b>${sum('reels')}</b><span class="sub">cargados en total</span></div>
+    <div><span class="lbl">Videos</span><b>${sum('reels')}</b><span class="sub">cargados en total</span></div>
     <div><span class="lbl">Programadas</span><b>${sum('scheduled')}</b><span class="sub">${sum('published')} ya publicadas</span></div>
     <div><span class="lbl">Pauta</span><b>${usd(P.reduce((a, p) => a + (Number(p.pauta?.budget) || 0), 0))}</b><span class="sub">invertida en todos</span></div>
   </div>`;
@@ -340,7 +340,7 @@ function homeView() {
         <div><span class="lbl">Elección</span><b>${dE === null ? '—' : dE >= 0 ? dE + ' días' : 'Terminó'}</b><span>${p.election_date ? fmtShort(p.election_date) : 'sin fecha'}${p.propaganda_until ? ' · propaganda hasta ' + fmtShort(p.propaganda_until) : ''}</span></div>
         <div><span class="lbl">Padrón</span><b>${p.padron ? fmt(p.padron) : '—'}</b><span>${p.padron_contacts ? fmt(p.padron_contacts) + ' contactables' : 'sin archivo'}</span></div>
         <div><span class="lbl">Cuentas</span><b>${p.accounts_live}/${p.accounts}</b><span class="hp-nets">${nets(p.id).map((x) => `${netBadge(x.network)}<small>${x.n}</small>`).join('') || 'ninguna'}</span></div>
-        <div><span class="lbl">Reels</span><b>${p.reels}</b><span>${p.scheduled} programadas · ${p.published} publicadas</span></div>
+        <div><span class="lbl">Videos</span><b>${p.reels}</b><span>${p.scheduled} programadas · ${p.published} publicadas</span></div>
         <div><span class="lbl">Pauta</span><b>${c.budget ? usd(c.budget) : '—'}</b><span>${c.budget ? `cada ${gente(p, false)} la ve ${fmt(c.freq, c.freq < 10 ? 1 : 0)} veces` : 'sin cargar'}</span></div>
         <div><span class="lbl">Próxima</span><b>${nx ? fmtTime(nx) : '—'}</b><span>${nx ? fmtDay(nx) : 'nada programado'}</span></div>
       </div>
@@ -361,7 +361,7 @@ function homeView() {
     ${kpis}
     <div class="home-grid">
       <section class="card home-projects"><div class="card-head"><h2 class="h2">Proyectos</h2><button class="btn sm primary" data-act="new-project">${icon('plus', 16)} Nuevo proyecto</button></div>
-        ${rows ? rows : `<div class="empty"><h2 class="h2">Todavía no hay proyectos</h2><p>Cada proyecto es un dirigente o candidato con sus cuentas, reels y pauta.</p><button class="btn primary" data-act="new-project">${icon('plus')} Nuevo proyecto</button></div>`}
+        ${rows ? rows : `<div class="empty"><h2 class="h2">Todavía no hay proyectos</h2><p>Cada proyecto es un dirigente o candidato con sus cuentas, videos y pauta.</p><button class="btn primary" data-act="new-project">${icon('plus')} Nuevo proyecto</button></div>`}
       </section>
       ${P.length ? activity : ''}
       <aside class="home-side">
@@ -388,7 +388,7 @@ async function loadLab(tab) {
 const when = (s) => { const d = new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') || String(s).includes('T') ? '' : 'Z')); return d.toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
 const ms = (n) => n == null ? '' : n < 1000 ? `${n} ms` : `${fmt(n / 1000, 1)} s`;
 function labView(tab) {
-  const tabs = [['corridas', 'Corridas'], ['banco', 'Banco de pruebas'], ['reels', 'Revisión de reels']];
+  const tabs = [['corridas', 'Corridas'], ['banco', 'Banco de pruebas'], ['reels', 'Revisión de videos']];
   const nav = `<nav class="tabs">${tabs.map(([k, l]) => `<a href="#/lab/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav>`;
   return nav + (tab === 'banco' ? labBanco() : tab === 'reels' ? labReels() : labCorridas());
 }
@@ -444,14 +444,14 @@ function labReels() {
   const nets = Object.keys(NETS);
   const okAll = R.filter((r) => nets.every((n) => r.review[n].ok)).length;
   return `<section class="card">
-    <div class="card-head"><div><h2 class="h2">Control técnico de los reels</h2><p class="small muted">Duración, tamaño, proporción y peso de cada video contra lo que pide cada red. Se mide solo al subirlo.</p></div><span class="chip ${okAll === R.length ? 's-conectada' : 's-pausada'}">${okAll} de ${R.length} sirven para las cuatro redes</span></div>
-    <div class="table-wrap"><table class="list rv-t"><thead><tr><th>Reel</th><th>Proyecto</th><th class="r">Duración</th><th class="r">Tamaño</th><th class="r">Peso</th>${nets.map((n) => `<th class="c">${netBadge(n)}</th>`).join('')}</tr></thead><tbody>
+    <div class="card-head"><div><h2 class="h2">Control técnico de los videos</h2><p class="small muted">Duración, tamaño, proporción y peso de cada video contra lo que pide cada red. Se mide solo al subirlo.</p></div><span class="chip ${okAll === R.length ? 's-conectada' : 's-pausada'}">${okAll} de ${R.length} sirven para las cuatro redes</span></div>
+    <div class="table-wrap"><table class="list rv-t"><thead><tr><th>Video</th><th>Proyecto</th><th class="r">Duración</th><th class="r">Tamaño</th><th class="r">Peso</th>${nets.map((n) => `<th class="c">${netBadge(n)}</th>`).join('')}</tr></thead><tbody>
       ${R.map((r) => `<tr><td><div class="handle"><video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted></video><div>${esc(r.title)}<small>${esc(r.original_name || '')}</small></div></div></td>
         <td class="small"><span class="pdot" style="background:${esc(r.color)}"></span>${esc(r.project)}</td>
         <td class="r num">${r.duration != null ? fmt(r.duration, 1) + ' s' : '—'}</td>
         <td class="r num small">${r.width ? `${r.width}×${r.height}` : '—'}</td>
         <td class="r num small">${fmt(r.size / 1048576, 1)} MB</td>
-        ${nets.map((n) => { const v = r.review[n]; return `<td class="c"><span class="rv ${v.ok ? 'ok' : 'bad'}" title="${esc(v.why.join(' · ') || 'Cumple')}">${v.ok ? icon('check', 14) : icon('x', 14)}</span>${v.ok ? '' : `<small class="rv-why">${esc(v.why[0])}</small>`}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="9" class="muted small" style="padding:30px;text-align:center">No hay reels cargados.</td></tr>`}
+        ${nets.map((n) => { const v = r.review[n]; return `<td class="c"><span class="rv ${v.ok ? 'ok' : 'bad'}" title="${esc(v.why.join(' · ') || 'Cumple')}">${v.ok ? icon('check', 14) : icon('x', 14)}</span>${v.ok ? '' : `<small class="rv-why">${esc(v.why[0])}</small>`}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="9" class="muted small" style="padding:30px;text-align:center">No hay videos cargados.</td></tr>`}
     </tbody></table></div>
     <p class="small muted" style="margin-top:12px">Reglas: Instagram 3 s a 15 min · Facebook 3 a 90 s · TikTok hasta 10 min · YouTube Shorts hasta 3 min; todos verticales (9:16), al menos 540 px de ancho para Meta.</p>
   </section>`;
@@ -462,7 +462,7 @@ function projectHead(p) {
   return `<div class="who">${avatar(p, true)}<div style="min-width:0"><h1 class="page-title">${esc(p.name)}</h1><p class="lead">${esc([p.role, p.org].filter(Boolean).join(' · ') || 'Proyecto')}</p></div></div>
   <div class="row">${p.demo ? '<span class="chip s-pausada" title="No publica ni pauta nada">Demo · no publica</span>' : ''}${countdown(p)}${p.padron && !isContent() ? `<span class="chip nodot">Padrón ${fmt(p.padron)}</span>` : ''}</div>`;
 }
-const TABS = [['resumen', 'Resumen'], ['cuentas', 'Cuentas'], ['reels', 'Reels'], ['aprobar', 'Para aprobar'], ['calendario', 'Calendario'], ['pauta', 'Pauta'], ['campanas', 'Campañas'], ['memoria', 'Memoria'], ['investigacion', 'Investigación'], ['ajustes', 'Ajustes']]; // Comentarios: fuera por ahora (la ruta sigue)
+const TABS = [['resumen', 'Resumen'], ['cuentas', 'Cuentas'], ['reels', 'Videos'], ['aprobar', 'Para aprobar'], ['calendario', 'Calendario'], ['pauta', 'Pauta'], ['campanas', 'Campañas'], ['memoria', 'Memoria'], ['investigacion', 'Investigación'], ['ajustes', 'Ajustes']]; // Comentarios: fuera por ahora (la ruta sigue)
 function projectView(tab) {
   const p = state.project;
   const counts = { cuentas: state.accounts.length, reels: state.reels.length, aprobar: p.review_pending, calendario: state.posts.filter((x) => x.status === 'programado').length };
@@ -524,12 +524,15 @@ function clipCtx(c) {
   return [c.crudo ? `De «${esc(c.crudo)}»` : '', c.barrio ? esc(c.barrio) : '', pub ? `Para ${esc(pubName(pub))}` : '', r.duration ? durTxt(r.duration) : ''].filter(Boolean).join(' · ');
 }
 // 👍/👎 a la portada de una versión; si la hizo con una foto de referencia, la muestra con su fuente y licencia
-function portadaBlock(r) {
-  const ref = r.recipe?.portada?.chango?.referencia, v = r.portada_voto || '';
+function portadaBlock(r0) {
+  let rc = r0.recipe; if (typeof rc === 'string') { try { rc = JSON.parse(rc); } catch { rc = null; } }
+  const r = { ...r0, recipe: rc }, ref = r.recipe?.portada?.chango?.referencia, v = r.portada_voto || '';
   const url = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : '');
-  if (!r.cover && !ref) return '';
+  const ia = r.recipe?.portada?.chango?.fondo_tipo === 'ia' || ref?.fuente === 'IA';
+  if (!r.cover && !ref && !ia) return '';
   return `<div class="ap-portada" data-id="${r.id}"><div class="ap-portada-h"><span class="small muted">¿Te gusta la portada?</span>
     <span class="ap-portada-v" role="group" aria-label="Voto a la portada">${[['si', '👍', 'Me gusta'], ['no', '👎', 'No me gusta']].map(([k, e, t]) => `<button type="button" data-act="portada-voto" data-v="${k}" aria-pressed="${v === k}" title="${t}" aria-label="${t}">${e}</button>`).join('')}</span></div>
+    ${ia && !url(ref?.imagen_url) ? `<div class="ap-ia"><span class="chip nodot">Generada con IA</span>${ref?.descripcion ? `<span class="small muted">${esc(ref.descripcion)}</span>` : ''}</div>` : ''}
     ${url(ref?.imagen_url) ? `<a class="ap-ref" href="${url(ref.pagina_url) || url(ref.imagen_url)}" target="_blank" rel="noopener noreferrer"><img src="${url(ref.imagen_url)}" alt="Foto de referencia" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'"><span class="small muted">Foto de referencia${ref.lugar ? `: ${esc(ref.lugar)}` : ''}${ref.fuente || ref.licencia ? `<br>${[ref.fuente, ref.licencia].filter(Boolean).map(esc).join(' · ')}` : ''}</span></a>` : ''}</div>`;
 }
 const coverOf = (r) => (r.cover ? `<img src="/media/${esc(r.cover)}" alt="" loading="lazy">` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted playsinline></video>`);
@@ -672,7 +675,7 @@ function pipelineCard(p) {
     ${r.cover ? `<img src="/media/${esc(r.cover)}" alt="" loading="lazy">` : r.file ? `<video src="${esc(vsrc(r))}#t=0.8" preload="metadata" muted playsinline></video>` : `<span class="pl-ph">${icon('up', 18)}</span>`}
     <span><b>${esc(r.title)}</b><span class="small muted">${st === 'programado' ? `${r.prog} programadas` : st === 'publicado' ? `${r.pub} publicadas${r.prog ? ` · ${r.prog} por salir` : ''}` : esc(r.detail || '')}</span></span></a>`;
   return `<section class="card pl">
-    <div class="card-head"><h2 class="h2">Tablero</h2><span class="small muted">En qué etapa está cada reel</span></div>
+    <div class="card-head"><h2 class="h2">Tablero</h2><span class="small muted">En qué etapa está cada video</span></div>
     <div class="pl-cols">${STAGES.map(([k, l]) => `<div class="pl-col s-${k} ${B[k].length ? 'has' : ''}"><div class="pl-h"><span>${l}</span><b>${B[k].length}</b></div>
       ${B[k].slice(0, 5).map((r) => card(r, k)).join('')}${B[k].length > 5 ? `<span class="small muted pl-more">y ${B[k].length - 5} más</span>` : ''}${B[k].length ? '' : '<span class="small muted pl-more">—</span>'}</div>`).join('')}</div>
   </section>`;
@@ -695,13 +698,13 @@ function resumenView() {
     <div class="rs-count"><span class="small">Propaganda</span><b>${dP === null ? '—' : dP >= 0 ? dP + 1 : 0}</b><span>${dP !== null && dP >= 0 ? 'días para publicar y pautar' : 'terminó'}${p.propaganda_until ? ' · hasta ' + fmtShort(p.propaganda_until) : ''}</span></div>
     <div class="rs-next"><span class="small">Próximas publicaciones</span>
       ${upcoming.length ? upcoming.slice(0, 3).map((x) => `<div class="rs-next-row">${netBadge(x.network)}<div><b>${esc(x.reel_title)}</b><span>${esc(x.handle ? at(x.handle) : NETS[x.network].name)} · ${fmtDay(x.scheduled_at)} ${fmtTime(x.scheduled_at)}</span></div></div>`).join('')
-        : `<p>Nada programado. Subí reels y repartilos.</p><a class="btn sm accent" href="#/p/${p.id}/reels">Ir a Reels</a>`}</div>
+        : `<p>Nada programado. Subí videos y repartilos.</p><a class="btn sm accent" href="#/p/${p.id}/reels">Ir a Videos</a>`}</div>
   </section>
 
   <div class="rs-stats">
     <a class="rs-stat" href="#/p/${p.id}/ajustes"><span class="lbl">Padrón</span><b>${p.padron ? fmt(p.padron) : '—'}</b><span class="sub">${p.padron_contacts ? `${fmt(p.padron_contacts)} con teléfono o mail` : 'subí el archivo en Ajustes'}</span></a>
     <a class="rs-stat" href="#/p/${p.id}/cuentas"><span class="lbl">Cuentas conectadas</span><b>${live.length}<small>/${A.length}</small></b><span class="sub nets">${Object.keys(NETS).filter((n) => A.some((a) => a.network === n)).map((n) => netBadge(n)).join('') || 'agregá la primera'}</span></a>
-    <a class="rs-stat" href="#/p/${p.id}/reels"><span class="lbl">Reels</span><b>${state.reels.length}</b><span class="sub">${upcoming.length} publicaciones programadas · ${p.published} publicadas</span></a>
+    <a class="rs-stat" href="#/p/${p.id}/reels"><span class="lbl">Videos</span><b>${state.reels.length}</b><span class="sub">${upcoming.length} publicaciones programadas · ${p.published} publicadas</span></a>
     <a class="rs-stat" href="#/p/${p.id}/pauta"><span class="lbl">Pauta</span><b>${c.budget ? usd(c.budget) : '—'}</b><span class="sub">${c.budget ? `cada ${gente(p, false)} la ve ${fmt(c.freq, c.freq < 10 ? 1 : 0)} veces <span class="chip v-${v[0]}">${v[1]}</span>` : 'cargá la inversión'}</span></a>
   </div>
 
@@ -723,9 +726,9 @@ function resumenView() {
       ${A.length ? `<ul class="rs-acc">${A.slice(0, 6).map((a) => `<li>${netBadge(a.network)}<span class="nm ${a.connected_as ? '' : 'muted'}">${esc(accName(a))}</span><span class="fl">${a.connected_as ? fmt(a.followers) + ' seguidores' : ''}</span><span class="chip s-${a.status}">${ACC_STATUS[a.status]}</span></li>`).join('')}</ul>${A.length > 6 ? `<p class="small muted" style="margin-top:8px">y ${A.length - 6} más</p>` : ''}`
         : `<p class="muted small">Todavía no hay cuentas.</p><button class="btn sm primary" style="margin-top:10px" data-act="new-account">Agregar cuenta</button>`}
     </section>
-    <section class="card"><div class="card-head"><h2 class="h2">Reels</h2><a class="btn sm" href="#/p/${p.id}/reels">Ver todos</a></div>
+    <section class="card"><div class="card-head"><h2 class="h2">Videos</h2><a class="btn sm" href="#/p/${p.id}/reels">Ver todos</a></div>
       ${state.reels.length ? `<div class="rs-reels">${state.reels.slice(0, 6).map((r) => `<a href="#/p/${p.id}/reels" title="${esc(r.title)}"><video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted></video><span>${esc(r.title)}</span><em>${r.posts} publ.</em></a>`).join('')}</div>`
-        : `<p class="muted small">Todavía no hay reels.</p><a class="btn sm primary" style="margin-top:10px" href="#/p/${p.id}/reels">Subir reels</a>`}
+        : `<p class="muted small">Todavía no hay videos.</p><a class="btn sm primary" style="margin-top:10px" href="#/p/${p.id}/reels">Subir videos</a>`}
     </section>
   </div>
   </div>`;
@@ -760,7 +763,7 @@ function cuentasView() {
 }
 
 const tactil = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
-const dropText = (que) => (tactil() ? `<p style="margin-top:8px"><b>Tocá para subir ${que === 'crudos' ? 'un video' : 'reels'}</b></p><p class="small">De la galería o la cámara · podés elegir varios</p>` : `<p style="margin-top:8px"><b>Arrastrá los ${que} acá</b></p>`);
+const dropText = (que) => (tactil() ? `<p style="margin-top:8px"><b>Tocá para subir ${que === 'crudos' ? 'un video' : 'videos'}</b></p><p class="small">De la galería o la cámara · podés elegir varios</p>` : `<p style="margin-top:8px"><b>Arrastrá los ${que} acá</b></p>`);
 // «hoy 21:30», «ayer 18:05», «vie 20, 12:00»
 function cuando(s) {
   if (!s) return ''; const d = s instanceof Date ? s : pdate(String(s).slice(0, 16)), hoy = new Date(); const dd = (a) => a.toDateString();
@@ -823,7 +826,7 @@ function userDialog(u) {
     <p class="small muted" id="user-what"></p>
     <div class="row"><button class="btn primary" type="submit">${u ? 'Guardar' : 'Dar de alta'}</button></div></form>`);
   const f = d.querySelector('form');
-  const what = { general: 'Ve y maneja todo, de todos los dirigentes.', admin: 'Maneja todo el proyecto de su dirigente, y nada de los otros.', editor: 'Dice qué reel va y cuál no: aprueba, rechaza y comenta cada versión de su dirigente. También sube crudos. No ve números.', sombra: 'Solo sube crudos de su dirigente y mira el calendario. No aprueba ni ve números.' };
+  const what = { general: 'Ve y maneja todo, de todos los dirigentes.', admin: 'Maneja todo el proyecto de su dirigente, y nada de los otros.', editor: 'Dice qué video va y cuál no: aprueba, rechaza y comenta cada versión de su dirigente. También sube crudos. No ve números.', sombra: 'Solo sube crudos de su dirigente y mira el calendario. No aprueba ni ve números.' };
   const sync = () => { const r = f.role?.value || 'editor'; const pj = d.querySelector('#user-proj'); if (pj) pj.hidden = r === 'general'; d.querySelector('#user-what').textContent = what[r]; };
   f.role?.addEventListener('change', sync); sync();
   f.addEventListener('submit', async (e) => {
@@ -876,13 +879,13 @@ function crudoCard(r) {
       <div class="cd-meta"><span class="small"><b>${nTxt(T.moments.length, 'momento', 'momentos')}</b> · <b>${nTxt(T.total, 'edición', 'ediciones')}</b>${ok ? ` · ${nTxt(ok, 'aprobada', 'aprobadas')}` : ''}</span></div>
       ${T.total ? `<div class="cd-eds">${T.moments.flatMap((m) => m.eds).concat(T.otras).slice(0, 9).map((e) => `<a class="cd-ed rv-${e.review}" href="#/p/${state.project.id}/reel/${e.id}" title="${esc(e.title)}">${coverOf(e)}</a>`).join('')}${T.total > 9 ? `<span class="small muted">+${T.total - 9}</span>` : ''}</div>` : ''}
     </div>
-    <div class="cd-acts" style="--n:${gen ? 4 : 2}"><a class="btn sm" href="${href}">Ver momentos${T.total ? ' y ediciones' : ''}</a><a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a>${gen ? `<button class="btn sm" data-act="crudo-editar" data-id="${r.id}" title="Si el editor estaba apagado cuando se subió, si quedó trabado o para editarlo de nuevo">Mandar al editor</button><button class="btn sm danger" data-act="crudo-borrar-versiones" data-id="${r.id}" title="Borra todas las ediciones de este crudo para rehacerlas de cero">Borrar versiones</button>` : ''}</div>
+    <div class="cd-acts" style="--n:${gen ? 4 : 2}"><a class="btn sm" href="${href}">Ver momentos</a><a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a>${gen ? `<button class="btn sm" data-act="crudo-editar" data-id="${r.id}" title="Si el editor estaba apagado cuando se subió, si quedó trabado o para editarlo de nuevo">Mandar al editor</button><button class="btn sm danger" data-act="crudo-borrar-versiones" data-id="${r.id}" title="Borra todas las ediciones de este crudo para rehacerlas de cero">Borrar versiones</button>` : ''}</div>
     <div class="cd-top"><span class="chip ${st} ${edActivo(r) ? 'ed-live' : ''}" data-st="${r.id}" ${r.status_detail ? `title="${esc(r.status_detail)}"` : ''}>${esc(CRUDO_ESTADO[r.status] || 'En el editor')}${edActivo(r) && r.status_detail ? ` · ${esc(r.status_detail)}` : ''}</span></div>${selMark(r)}</article>`;
 }
 // Seleccionar varios: en ese modo cada tarjeta tiene una casilla (y toda la tarjeta marca/desmarca) en vez del tacho.
 const selOn = () => !!state.sel;
 const selMark = (r) => selOn() ? `<button type="button" class="sel-hit" data-act="sel-one" aria-label="Seleccionar" aria-pressed="${state.sel.has(r.id)}"><span class="sel-box">${icon('check', 14)}</span></button>`
-  : `<button class="icon-btn danger reel-del" data-act="del-reel" title="Borrar ${r.kind === 'crudo' ? 'crudo' : 'reel'}" aria-label="Borrar ${r.kind === 'crudo' ? 'crudo' : 'reel'}">${icon('trash', 16)}</button>`;
+  : `<button class="icon-btn danger reel-del" data-act="del-reel" title="Borrar ${r.kind === 'crudo' ? 'crudo' : 'video'}" aria-label="Borrar ${r.kind === 'crudo' ? 'crudo' : 'video'}">${icon('trash', 16)}</button>`;
 // lo que se ve en el filtro actual: con «Todos», los crudos y los listos que no salen de ningún crudo (las ediciones van dentro de su crudo)
 function selVisibles() {
   const ALL = state.reels, F = state.reelFilter || 'todos', ids = new Set(ALL.filter((r) => r.kind === 'crudo').map((r) => r.id));
@@ -911,10 +914,10 @@ async function borrarReelsDialog(ids) {
   if (!n) return false;
   const one = ids.length === 1 ? state.reels.find((r) => r.id === ids[0]) : null;
   const eds = A.crudos ? `<p>${A.ediciones ? `También se borran sus <b>${nTxt(A.ediciones, 'edición', 'ediciones')}</b>.` : 'Ese crudo no tiene ediciones.'}</p>` : '';
-  const txt = `${one ? `<p>Se borra <b>${esc(one.descripcion || one.title)}</b> con su video.</p>${eds}` : `<p>Se borran <b>${nTxt(n, 'reel', 'reels')}</b> con su video${A.crudos ? ` (${nTxt(A.crudos, 'crudo', 'crudos')} y ${A.ediciones === 1 ? 'su edición' : `sus ${A.ediciones} ediciones`})` : ''}.</p>`}
+  const txt = `${one ? `<p>Se borra <b>${esc(one.descripcion || one.title)}</b> con su video.</p>${eds}` : `<p>Se borran <b>${nTxt(n, 'video', 'videos')}</b> con su video${A.crudos ? ` (${nTxt(A.crudos, 'crudo', 'crudos')} y ${A.ediciones === 1 ? 'su edición' : `sus ${A.ediciones} ediciones`})` : ''}.</p>`}
     <p>${A.posts ? `También se borran sus <b>${nTxt(A.posts, 'publicación', 'publicaciones')}</b> de ACM, las programadas y las ya publicadas (en las redes no se baja nada).` : 'No tienen publicaciones.'}</p>
     <p><b>No se puede deshacer.</b></p>`;
-  if (!(await confirmBox(one ? (one.kind === 'crudo' ? 'Borrar crudo' : 'Borrar reel') : `Borrar ${nTxt(n, 'reel', 'reels')}`, txt))) return false;
+  if (!(await confirmBox(one ? (one.kind === 'crudo' ? 'Borrar crudo' : 'Borrar video') : `Borrar ${nTxt(n, 'video', 'videos')}`, txt))) return false;
   await api(`/api/projects/${state.project.id}/reels/borrar`, { method: 'POST', body: { ids } });
   return true;
 }
@@ -929,7 +932,7 @@ function reelsView() {
       <button type="button" data-act="up-kind" data-k="listo" aria-pressed="${kind === 'listo'}"><b>Listo</b><span>editado, para publicar</span></button>
       <button type="button" data-act="up-kind" data-k="crudo" aria-pressed="${kind === 'crudo'}"><b>Crudo</b><span>sin editar, para editar</span></button>
     </div>
-    <label class="drop" id="drop"><input type="file" id="reel-input" accept="video/*" multiple hidden>${icon('up', 28)}<p style="margin-top:8px"><b>Arrastrá los ${kind === 'crudo' ? 'crudos' : 'reels listos'} acá</b></p><p class="small">o tocá para elegirlos · MP4 o MOV, vertical 9:16, varios juntos · hasta ${Math.round((state.storage?.max || 5 * 1024 ** 3) / 1024 ** 3)} GB cada uno</p></label>
+    <label class="drop" id="drop"><input type="file" id="reel-input" accept="video/*" multiple hidden>${icon('up', 28)}<p style="margin-top:8px"><b>Arrastrá los ${kind === 'crudo' ? 'crudos' : 'videos listos'} acá</b></p><p class="small">o tocá para elegirlos · MP4 o MOV, vertical 9:16, varios juntos · hasta ${Math.round((state.storage?.max || 5 * 1024 ** 3) / 1024 ** 3)} GB cada uno</p></label>
     ${up}
     <div class="rl-stats">
       <div><b>${ALL.filter((r) => r.kind !== 'crudo').length}</b><span>listos</span></div>
@@ -937,7 +940,7 @@ function reelsView() {
       <div><b>${sinRepartir}</b><span>sin repartir</span></div>
       <div><b>${ALL.reduce((a, r) => a + r.posts, 0)}</b><span>publicaciones</span></div>
     </div>
-    <p class="note">${state.accounts.length ? `Con <b>Repartir</b> cada reel listo sale en una cuenta por red: el mismo video en dos cuentas de la misma red hace que la red las bloquee. Para más cuentas, subí otra edición del crudo.` : 'Cargá cuentas para poder repartir los reels.'}</p>
+    <p class="note">${state.accounts.length ? `Con <b>Repartir</b> cada video listo sale en una cuenta por red: el mismo video en dos cuentas de la misma red hace que la red las bloquee. Para más cuentas, subí otra edición del crudo.` : 'Cargá cuentas para poder repartir los videos.'}</p>
   </aside>`;
   const filt = `<div class="kn-chips rl-filter">${[['todos', 'Todos', ALL.length], ['listo', 'Listos', ALL.filter((r) => r.kind !== 'crudo').length], ['crudo', 'Crudos', ALL.filter((r) => r.kind === 'crudo').length]].map(([k, l, n]) => `<button type="button" data-act="reel-filter" data-k="${k}" aria-pressed="${F === k}">${l} <b>${n}</b></button>`).join('')}</div>`;
   const cardListo = (r) => `<article class="reel ${selOn() && state.sel.has(r.id) ? 'sel' : ''}" data-id="${r.id}">
@@ -956,7 +959,7 @@ function reelsView() {
   const ids = new Set(ALL.filter((r) => r.kind === 'crudo').map((r) => r.id));
   const crudos = R.filter((r) => r.kind === 'crudo'), listos = F === 'todos' ? R.filter((r) => r.kind !== 'crudo' && !ids.has(r.source_id)) : R.filter((r) => r.kind !== 'crudo');
   const grid = R.length ? `${crudos.length ? `<div class="cd-list">${crudos.map(crudoCard).join('')}</div>` : ''}${listos.length ? `${F === 'todos' && crudos.length ? '<h3 class="h3 cd-sec">Listos sin crudo</h3>' : ''}<div class="reels">${listos.map(cardListo).join('')}</div>` : ''}`
-    : `<div class="card empty rl-empty"><h2 class="h2">Todavía no hay reels</h2><p>Arrastrá los videos ya editados a la izquierda.</p></div>`;
+    : `<div class="card empty rl-empty"><h2 class="h2">Todavía no hay videos</h2><p>Arrastrá los videos ya editados a la izquierda.</p></div>`;
   if (state.sel && !ALL.length) state.sel = null;
   const top = ALL.length ? `<div class="rl-top">${filt}${selOn() ? '' : `<button type="button" class="btn sm" data-act="sel-start">${icon('check', 14)} Seleccionar</button>`}</div>${selOn() ? selBar() : ''}` : '';
   return `<div class="rl">${side}<div class="rl-main ${selOn() ? 'selmode' : ''}">${top}${grid}</div></div>`;
@@ -1048,12 +1051,12 @@ function listaView() {
   return `<section class="card cal">
     <div class="cal-head"><h2 class="h2">Lista</h2><span class="small muted" id="lq-n"></span><span class="spacer"></span>${calModes()}</div>
     <div class="lq-bar">
-      <input class="input" id="lq-q" type="search" placeholder="Buscar por reel o cuenta" value="${esc(LQ.q)}" aria-label="Buscar">
+      <input class="input" id="lq-q" type="search" placeholder="Buscar por video o cuenta" value="${esc(LQ.q)}" aria-label="Buscar">
       <select class="input" id="lq-st" aria-label="Estado"><option value="">Todos los estados</option>${Object.entries(POST_ST).map(([k, l]) => `<option value="${k}" ${LQ.st === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select class="input" id="lq-net" aria-label="Red"><option value="">Todas las redes</option>${nets.map((n) => `<option value="${n}" ${LQ.net === n ? 'selected' : ''}>${NETS[n].name}</option>`).join('')}</select>
       <select class="input" id="lq-sort" aria-label="Orden"><option value="asc" ${LQ.asc ? 'selected' : ''}>Más viejas primero</option><option value="desc" ${LQ.asc ? '' : 'selected'}>Más nuevas primero</option></select>
     </div>
-    <div class="lq-wrap"><table class="lq"><thead><tr><th>Cuándo</th><th>Reel</th><th>Cuenta</th><th>Estado</th></tr></thead><tbody id="lq-body"></tbody></table></div>
+    <div class="lq-wrap"><table class="lq"><thead><tr><th>Cuándo</th><th>Video</th><th>Cuenta</th><th>Estado</th></tr></thead><tbody id="lq-body"></tbody></table></div>
   </section>`;
 }
 function drawLista() {
@@ -1078,8 +1081,8 @@ function wireLista() {
 }
 
 // ---------- grilla: cómo se ve el perfil de cada cuenta ----------
-// Lo publicado y lo que viene, del más nuevo al más viejo, como en el perfil. Arrastrar un reel sobre otro de la misma cuenta los
-// intercambia: las horas quedan donde estaban y cambian los reels (el ritmo de publicación no se toca).
+// Lo publicado y lo que viene, del más nuevo al más viejo, como en el perfil. Arrastrar un video sobre otro de la misma cuenta los
+// intercambia: las horas quedan donde estaban y cambian los videos (el ritmo de publicación no se toca).
 function grillaView() {
   const S = state.posts, accs = state.accounts.filter((a) => S.some((x) => x.account_id === a.id));
   const acc = accs.find((a) => a.id === state.gridAccount) || accs.find((a) => a.network === 'instagram') || accs[0];
@@ -1094,7 +1097,7 @@ function grillaView() {
   return `<section class="card cal">${head}
     <div class="gr-wrap">
       <div class="gr-accs">${accs.map((a) => `<button class="gr-acc ${a.id === acc.id ? 'on' : ''}" data-act="grid-acc" data-id="${a.id}">${netBadge(a.network)}<span>${esc(a.connected_as || (a.handle ? at(a.handle) : NETS[a.network].name))}</span><b>${S.filter((x) => x.account_id === a.id && x.status === 'programado').length} prog.</b></button>`).join('')}
-        <p class="small muted" style="margin-top:10px">Así va a quedar el perfil de cada cuenta, en el celu y en la compu. Tocá un reel para ver su publicación; para cambiarle la fecha, usá Mes o Semana.</p></div>
+        <p class="small muted" style="margin-top:10px">Así va a quedar el perfil de cada cuenta, en el celu y en la compu. Tocá un video para ver su publicación; para cambiarle la fecha, usá Mes o Semana.</p></div>
       <div class="phone">
         <div class="ph-screen">
           <div class="ph-status"><span>9:41</span><span class="ph-island"></span><span class="ph-sig"><i></i><i></i><i></i><b></b></span></div>
@@ -1391,7 +1394,7 @@ function adsCard(p) {
         <p class="small muted">${p.ads_audience_id ? `Público creado con ${fmt(p.ads_audience_count)} contactos el ${fmtDay(p.ads_at)}. Meta tarda unas horas en cruzarlo con sus usuarios.` : `Se mandan las huellas de ${fmt(p.padron_contacts)} teléfonos y mails; Meta las cruza con sus usuarios. Ni nombres ni DNI.`}</p>
         <button class="btn sm ${p.ads_audience_id ? '' : 'primary'}" data-act="ads-audience" ${ok && p.padron_contacts ? '' : 'disabled'}>${p.ads_audience_id ? 'Volver a subir' : 'Subir padrón a Meta'}</button>`)}
       ${step(3, !!p.ads_campaign_id, 'Creá la campaña en pausa', `
-        <p class="small muted">${p.ads_campaign_id ? `Campaña creada con ${p.ads_ads} ${p.ads_ads === 1 ? 'anuncio' : 'anuncios'}. Revisala en el Administrador de anuncios y prendela desde ahí.` : 'Alcance sobre el público del padrón, con el monto y las fechas de arriba (sin IVA, que Meta factura aparte), tope de vistas por semana y un anuncio por cada reel ya publicado en Instagram.'}</p>
+        <p class="small muted">${p.ads_campaign_id ? `Campaña creada con ${p.ads_ads} ${p.ads_ads === 1 ? 'anuncio' : 'anuncios'}. Revisala en el Administrador de anuncios y prendela desde ahí.` : 'Alcance sobre el público del padrón, con el monto y las fechas de arriba (sin IVA, que Meta factura aparte), tope de vistas por semana y un anuncio por cada video ya publicado en Instagram.'}</p>
         <div class="row"><button class="btn sm ${p.ads_campaign_id ? '' : 'accent'}" data-act="ads-campaign" ${p.ads_audience_id && p.pauta?.budget ? '' : 'disabled'}>${p.ads_campaign_id ? 'Crear otra' : 'Crear campaña en pausa'}</button>
         ${mgr ? `<a class="btn sm" href="${esc(mgr)}" target="_blank" rel="noopener noreferrer">Abrir el Administrador de anuncios ↗</a>` : ''}</div>`)}
     </div>
@@ -1470,7 +1473,7 @@ function reelNets(rid) {
 // ---------- detalle de un reel: en qué cuentas está y cómo le fue ----------
 function reelDetailView() {
   const p = state.project, r = state.reels.find((x) => x.id === state.sub);
-  if (!r) return `<div class="card empty"><h2 class="h2">Ese reel ya no está</h2><a class="btn" href="#/p/${p.id}/reels">Volver a Reels</a></div>`;
+  if (!r) return `<div class="card empty"><h2 class="h2">Ese video ya no está</h2><a class="btn" href="#/p/${p.id}/reels">Volver a Videos</a></div>`;
   const P = state.posts.filter((x) => x.reel_id === r.id).sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
   const redes = new Set(P.map((x) => x.network));
   const libres = state.accounts.filter((a) => !redes.has(a.network));
@@ -1483,9 +1486,10 @@ function reelDetailView() {
     </tr>`).join('');
   return `<div class="rd">
     <aside class="card rd-side">
-      <div class="rd-acts"><a class="btn sm rd-back" href="#/p/${p.id}/reels">${icon('left', 16)} Todos los reels</a>${r.archived_at ? '' : `<a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">${icon('up', 15)} Descargar</a>`}</div>
+      <div class="rd-acts"><a class="btn sm rd-back" href="#/p/${p.id}/reels" ${r.kind === 'crudo' ? 'data-act="volver-crudos"' : ''}>${icon('left', 16)} ${r.kind === 'crudo' ? 'Volver a crudos' : 'Volver a videos'}</a>${r.archived_at ? '' : `<a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">${icon('up', 15)} Descargar</a>`}</div>
       ${r.archived_at ? `<div class="gone tall">Video borrado del almacenamiento<span>Quedan el texto y las publicaciones. Para volver a usarlo, subilo de nuevo.</span></div>` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" controls playsinline></video>`}
       <h2 class="h2">${esc(r.title)}</h2>
+      ${r.kind === 'crudo' ? '' : portadaBlock(r)}
       <p class="small muted">${reelState(r)[1]} · ${mb(r.size)} · subido el ${fmtDate(r.created_at)}</p>
       ${r.kind === 'crudo' ? `<div class="rd-form-side">${reelForm(r)}</div>` : ''}
       ${r.kind === 'crudo' || r.archived_at ? '' : `<div class="row" data-id="${r.id}"><button class="btn accent" data-act="distribute" ${state.accounts.length && libres.length && repartible(r) ? '' : 'disabled'}>${libres.length ? 'Repartir en más cuentas' : 'Ya está en todas las redes'}</button></div>`}
@@ -1493,7 +1497,7 @@ function reelDetailView() {
     <div class="stack">
       ${r.kind === 'crudo' ? crudoInfo(r) : reelForm(r)}
       ${r.kind === 'crudo' ? '' : `<div class="rd-stats card"><div><b>${P.length}</b><span>cuentas</span></div><div><b>${n('publicado')}</b><span>publicadas</span></div><div><b>${n('programado') + n('publicando')}</b><span>programadas</span></div><div><b>${n('fallido')}</b><span>con error</span></div></div>
-      <section class="card"><div class="card-head"><h2 class="h2">Dónde está este reel</h2></div>
+      <section class="card"><div class="card-head"><h2 class="h2">Dónde está este video</h2></div>
         ${P.length ? `<div class="table-wrap"><table class="list rd-table"><thead><tr><th>Cuenta</th><th>Estado</th><th>Cuándo</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">Todavía no está en ninguna cuenta. Tocá <b>Repartir</b>.</p>'}
       </section>
       ${libres.length ? `<section class="card"><h2 class="h2">Donde todavía puede salir</h2><p class="small muted">Una cuenta por red. Las redes donde ya está quedan cerradas para este video.</p><div class="rd-free">${libres.map((a) => `<span class="chip nodot">${netBadge(a.network)} ${esc(accName(a))}</span>`).join('')}</div></section>` : ''}`}
@@ -1506,7 +1510,7 @@ function reelForm(r) {
   const crudos = state.reels.filter((x) => x.kind === 'crudo' && x.id !== r.id);
   const pub = state.posts.some((x) => x.reel_id === r.id);
   return `<section class="card"><form class="form rf" id="reel-form" data-id="${r.id}">
-    <div class="card-head"><h2 class="h2">Texto del reel</h2><span class="small muted" id="rf-state"></span></div>
+    <div class="card-head"><h2 class="h2">Texto del video</h2><span class="small muted" id="rf-state"></span></div>
     <label class="field">Título<input class="input" name="title" required maxlength="120" value="${esc(r.title)}"></label>
     <label class="field">Descripción<textarea class="textarea" name="caption" rows="5" maxlength="2200" placeholder="Lo que acompaña al video en la publicación">${esc(r.caption)}</textarea></label>
     <label class="field">Hashtags<input class="input" name="hashtags" value="${esc(r.hashtags)}" placeholder="#ListaAzul #Socios #Elecciones2026"><span class="hint">Separados por espacio. Se agregan al final de la descripción.</span></label>
@@ -1521,22 +1525,20 @@ function crudoInfo(r) {
   const ed = (e) => `<div class="cm-ed">
       <video src="${esc(vsrc(e))}${e.cover ? '' : '#t=0.5'}" ${e.cover ? `poster="/media/${esc(e.cover)}" preload="none"` : 'preload="metadata"'} controls controlslist="nofullscreen" playsinline></video>
       <span class="cm-ed-h"><b>${esc(e.title)}</b>${revChip(e)}</span>${e.duration ? `<span class="small muted">${durTxt(e.duration)}</span>` : ''}
-      <div class="ed-acts"><button type="button" class="btn sm ver-cel" data-act="ver-cel" data-src="${esc(vsrc(e))}" data-cap="${esc(e.caption || '')}">${icon('phone', 15)} Ver en celular</button><a class="btn sm" href="#/p/${pid}/reel/${e.id}">Abrir reel ${icon('right', 15)}</a></div></div>`;
+      <div class="ed-acts"><button type="button" class="btn sm ver-cel" data-act="ver-cel" data-src="${esc(vsrc(e))}" data-cap="${esc(e.caption || '')}">${icon('phone', 15)} Ver en celular</button><a class="btn sm" href="#/p/${pid}/reel/${e.id}">${icon('ext', 15)} Abrir</a></div></div>`;
   const block = (head, sub, eds) => `<section class="card cm"><div class="cm-h">${head}${sub ? `<p class="small muted">${sub}</p>` : ''}</div><div class="cm-eds">${eds.map(ed).join('')}</div></section>`;
   const q = r.buscar ? `<p class="small"><b>Qué buscamos:</b> ${esc(r.buscar)}</p>` : '';
   // arriba: en qué va y lo que el equipo escribió al subirlo (el título y el video ya están a la izquierda)
   const enCurso = edActivo(r), cuenta = T.total ? `${nTxt(T.moments.length, 'momento', 'momentos')} · ${nTxt(T.total, 'edición', 'ediciones')}` : '';
   const fila = (k, v) => (v ? `<div class="ci-row"><span>${k}</span><p>${v}</p></div>` : '');
-  const top = `<section class="card ci">
-    <div class="ci-st"><span class="chip ${r.status === 'error' ? 's-error' : 'nodot'} ${enCurso ? 'ed-live' : ''}" data-st-d="${r.id}">${esc(CRUDO_ESTADO[r.status] || 'En el editor')}</span>
-      <span class="small cm-detail" data-st-det="${r.id}" ${r.status_detail ? '' : 'hidden'}>${esc(r.status_detail || '')}</span>
-      ${cuenta ? `<span class="small muted ci-n">${cuenta}</span>` : ''}</div>
-    ${fila('De qué es', esc(r.descripcion || ''))}${fila('Qué buscamos', esc(r.buscar || ''))}${fila('Dónde', esc(r.etiqueta || ''))}${fila('Para', r.publico ? esc(pubName(r.publico)) : '')}
+  const filas = [fila('De qué es', esc(r.descripcion || '')), fila('Qué buscamos', esc(r.buscar || '')), fila('Dónde', esc(r.etiqueta || '')), fila('Para', r.publico ? esc(pubName(r.publico)) : '')].join('');
+  const top = !filas ? '' : `<section class="card ci">
+    ${filas}
   </section>`;
   const mo = T.moments.map((m, i) => { const x = m.moment, ini = x.inicio_s, fin = x.fin_s, rng = ini != null && fin != null ? ` · ${mmss(ini)}–${mmss(fin)}` : '';
     return block(`<h2 class="h2">Momento ${i + 1}${rng}${x.tema ? ` · ${esc(x.tema)}` : ''}</h2>`, [x.motivo ? esc(x.motivo) : '', x.publico ? `Para ${esc(pubName(x.publico))}` : ''].filter(Boolean).join(' · '), m.eds); }).join('');
   const ot = T.otras.length ? block('<h2 class="h2">Otras</h2>', 'Ediciones sin momento asignado.', T.otras) : '';
-  return `${top}${mo}${ot}${T.total ? '' : '<section class="card"><p class="muted">Todavía no hay ediciones. Cuando el editor las entregue aparecen acá, por momento. También podés subir un reel como <b>Listo</b> y elegir «Edición de» este crudo.</p></section>'}`;
+  return `${top}${mo}${ot}${T.total ? '' : '<section class="card"><p class="muted">Todavía no hay ediciones. Cuando el editor las entregue aparecen acá, por momento. También podés subir un video como <b>Listo</b> y elegir «Edición de» este crudo.</p></section>'}`;
 }
 const tagsOf = (v) => [...new Set(String(v || '').split(/[\s,]+/).map((t) => t.replace(/^#+/, '').trim()).filter(Boolean).map((t) => '#' + t))].join(' ');
 function reelPreview(f) {
@@ -1568,8 +1570,8 @@ function campanasView() {
         <div><span class="lbl">Cuentas</span>${(() => { const A = c.accounts.map((id) => accById[id]).filter(Boolean); return A.length
           ? `<span class="cg-icons" title="${esc(A.map(accName).join(' · '))}">${A.map((a) => netBadge(a.network)).join('')}</span><span class="small">${A.length === 1 ? esc(accName(A[0])) : `${A.length} cuentas`}</span>`
           : '<span class="small">Todas las de Instagram</span>'; })()}</div>
-        <div><span class="lbl">Reels</span>${(() => { const R = c.reels.map((id) => reelById[id]).filter(Boolean); return R.length
-          ? `<span class="cg-thumbs">${R.slice(0, 4).map((r) => `<a href="#/p/${p.id}/reel/${r.id}" title="${esc(r.title)}"><video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted playsinline></video></a>`).join('')}</span><span class="small">${R.length === 1 ? esc(R[0].title) : `${R.length} reels`}</span>`
+        <div><span class="lbl">Videos</span>${(() => { const R = c.reels.map((id) => reelById[id]).filter(Boolean); return R.length
+          ? `<span class="cg-thumbs">${R.slice(0, 4).map((r) => `<a href="#/p/${p.id}/reel/${r.id}" title="${esc(r.title)}"><video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted playsinline></video></a>`).join('')}</span><span class="small">${R.length === 1 ? esc(R[0].title) : `${R.length} videos`}</span>`
           : '<span class="small">Todos los publicados</span>'; })()}</div>
       </div>
       ${c.error ? `<p class="banner err">${esc(c.error)}</p>` : ''}
@@ -1584,7 +1586,7 @@ function campanasView() {
       ${D.total ? bar : ''}
       <div class="row"><button class="btn primary" data-act="camp-new" ${D.total ? '' : 'disabled'}>${icon('plus')} Nueva campaña</button>${C.some((c) => c.meta_campaign_id) ? `<button class="btn" data-act="camp-spend">Actualizar gasto desde Meta</button>` : ''}${D.total ? '' : '<span class="small muted">Primero poné el presupuesto total.</span>'}</div>
     </section>
-    ${C.length ? `<div class="cg-list">${C.map(card).join('')}</div>` : `<div class="card empty"><h2 class="h2">Sin campañas todavía</h2><p>Partí el presupuesto en campañas chicas: cada una con sus cuentas, sus reels y su plata. Por ejemplo «Socios jóvenes» con los reels de TikTok y «Interior» con los de Facebook.</p></div>`}
+    ${C.length ? `<div class="cg-list">${C.map(card).join('')}</div>` : `<div class="card empty"><h2 class="h2">Sin campañas todavía</h2><p>Partí el presupuesto en campañas chicas: cada una con sus cuentas, sus videos y su plata. Por ejemplo «Socios jóvenes» con los videos de TikTok y «Interior» con los de Facebook.</p></div>`}
   </div>`;
 }
 function campDialog(c) {
@@ -1596,8 +1598,8 @@ function campDialog(c) {
     <div class="two"><label class="field">Desde<input class="input" type="date" name="start_date" value="${esc(c?.start_date)}"></label><label class="field">Hasta<input class="input" type="date" name="end_date" value="${esc(c?.end_date)}" ${p.propaganda_until ? `max="${esc(p.propaganda_until)}"` : ''}></label></div>
     <b class="small">Cuentas (ninguna = todas las de Instagram)</b>
     <div class="acc-pick">${state.accounts.map((a) => `<label><input type="checkbox" name="acc" value="${a.id}" ${c?.accounts.includes(a.id) ? 'checked' : ''}>${netBadge(a.network)}${esc(accName(a))}</label>`).join('') || '<p class="small muted">No hay cuentas.</p>'}</div>
-    <b class="small">Reels (ninguno = todos los publicados)</b>
-    <div class="acc-pick">${state.reels.map((r) => `<label><input type="checkbox" name="reel" value="${r.id}" ${c?.reels.includes(r.id) ? 'checked' : ''}>${esc(r.title)}</label>`).join('') || '<p class="small muted">No hay reels.</p>'}</div>
+    <b class="small">Videos (ninguno = todos los publicados)</b>
+    <div class="acc-pick">${state.reels.map((r) => `<label><input type="checkbox" name="reel" value="${r.id}" ${c?.reels.includes(r.id) ? 'checked' : ''}>${esc(r.title)}</label>`).join('') || '<p class="small muted">No hay videos.</p>'}</div>
     <label class="field">Notas<input class="input" name="notes" maxlength="300" value="${esc(c?.notes)}" placeholder="A quién apunta, qué mensaje"></label>
     <p class="err" id="camp-err"></p>
   </form>`, `<button class="btn" data-close>Cancelar</button><button class="btn primary" form="camp-form" type="submit">${c ? 'Guardar' : 'Crear campaña'}</button>`);
@@ -1693,7 +1695,7 @@ function knDraw() {
 const NET_NAME = { instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube', facebook: 'Facebook', x: 'X', otra: 'Link' };
 function refsCard() {
   const R = K.refs || [];
-  return `<div class="card refs"><h2 class="h2">Referencias para el editor</h2><p class="small muted">Reels de otros que te gustan y qué tomar de cada uno. El editor los lee antes de editar.</p>
+  return `<div class="card refs"><h2 class="h2">Referencias para el editor</h2><p class="small muted">Videos de otros que te gustan y qué tomar de cada uno. El editor los lee antes de editar.</p>
     <form id="ref-form" class="ref-form"><input class="input" name="url" type="url" required placeholder="https://www.instagram.com/reel/…" aria-label="Link del reel">
       <input class="input" name="note" maxlength="300" placeholder="Qué tomar: el ritmo, cómo arranca, los subtítulos…" aria-label="Qué tomar"><button class="btn sm primary" type="submit">Agregar</button></form>
     ${R.length ? `<ul class="ref-list">${R.map((r) => `<li><span class="chip nodot">${esc(NET_NAME[r.network] || 'Link')}</span><span class="ref-b">${/^https?:\/\//i.test(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.url.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 48))}</a>` : esc(r.url)}${r.note ? `<span class="small muted">${esc(r.note)}</span>` : ''}</span><button type="button" class="tc-x" data-act="ref-del" data-rid="${r.id}" aria-label="Quitar referencia">✕</button></li>`).join('')}</ul>` : '<p class="small muted">Ninguna todavía.</p>'}</div>`;
@@ -1726,7 +1728,7 @@ async function knImport(e) {
 function comentariosView() {
   const I = state.inbox || { rules: [], items: [] };
   const rules = `<section class="card"><div class="card-head"><h2 class="h2">Respuestas automáticas</h2></div>
-    <p class="small muted">Si alguien comenta la palabra en un reel de Instagram, le llega un mensaje privado (y si querés, una respuesta pública). Da igual mayúsculas o tildes. <code>{usuario}</code> pone su @. Cada regla arranca apagada: mandar mensajes necesita el permiso de mensajes de Meta.</p>
+    <p class="small muted">Si alguien comenta la palabra en un video de Instagram, le llega un mensaje privado (y si querés, una respuesta pública). Da igual mayúsculas o tildes. <code>{usuario}</code> pone su @. Cada regla arranca apagada: mandar mensajes necesita el permiso de mensajes de Meta.</p>
     <form id="ar-form" class="ar-form">
       <input class="input" name="keyword" maxlength="40" required placeholder="Palabra clave, por ejemplo PROPUESTAS" aria-label="Palabra clave">
       <textarea class="input" name="dm" rows="3" maxlength="900" placeholder="Mensaje privado: ¡Hola {usuario}! Acá tenés las propuestas: https://…" aria-label="Mensaje privado"></textarea>
@@ -1737,7 +1739,7 @@ function comentariosView() {
       <div class="ar-b"><b>${esc(r.keyword)}</b>${r.dm ? `<span class="small">✉ ${esc(r.dm)}</span>` : ''}${r.public_reply ? `<span class="small">💬 ${esc(r.public_reply)}</span>` : ''}<span class="small muted">${r.hits ? `${fmt(r.hits)} ${r.hits === 1 ? 'respuesta' : 'respuestas'}` : 'Todavía no respondió'}</span></div>
       <button type="button" class="tc-x" data-act="ar-del" aria-label="Borrar regla">✕</button></li>`).join('')}</ul>` : ''}</section>`;
   const list = `<section class="card"><div class="card-head"><h2 class="h2">Últimos comentarios</h2><button class="btn sm" data-act="inbox-run">${icon('refresh', 15)} Leer ahora</button></div>
-    <p class="small muted">De los reels publicados en Instagram en las últimas 2 semanas. Se leen solos cada 10 minutos mientras haya una regla activa.</p>
+    <p class="small muted">De los videos publicados en Instagram en las últimas 2 semanas. Se leen solos cada 10 minutos mientras haya una regla activa.</p>
     ${I.items.length ? `<ul class="ib-list">${I.items.map((x) => `<li><div><b>@${esc(x.username || '—')}</b> <span class="small muted">· ${esc(fmtDate(x.at))}${x.reel ? ` · ${esc(x.reel)}` : ''}</span></div><p>${esc(x.text)}</p>
       ${x.replied ? `<span class="chip s-conectada">Respondido: ${esc(x.replied.replace('+', ' y '))}</span>` : x.error ? `<span class="chip s-error" title="${esc(x.error)}">No se pudo responder</span>` : ''}</li>`).join('')}</ul>`
       : '<p class="muted small">Todavía no leímos comentarios.</p>'}</section>`;
@@ -1758,7 +1760,7 @@ function ajustesView() {
         <p class="small">Excel (.xlsx) o CSV. Se detectan solas las columnas de teléfono y mail.</p></label>
       <p class="small muted" style="margin-top:12px">Del archivo no se guardan nombres ni DNI: solo cuántos ${gente(p)} hay y la huella cifrada de cada teléfono y mail. El archivo no queda en el servidor.</p>
     </section>
-    ${isGeneral() ? `<section class="card aj-danger"><div><h2 class="h2">Borrar proyecto</h2><p class="muted small">Se borran sus cuentas, reels, publicaciones y el padrón. No se puede deshacer.</p></div><button class="btn danger" data-act="del-project">${icon('trash')} Borrar ${esc(p.name)}</button></section>` : ''}
+    ${isGeneral() ? `<section class="card aj-danger"><div><h2 class="h2">Borrar proyecto</h2><p class="muted small">Se borran sus cuentas, videos, publicaciones y el padrón. No se puede deshacer.</p></div><button class="btn danger" data-act="del-project">${icon('trash')} Borrar ${esc(p.name)}</button></section>` : ''}
   </div></div>`;
 }
 // al cambiar un color: la vista previa de la marca y el avatar del proyecto lo muestran en el momento
@@ -1868,7 +1870,7 @@ function projectForm(p = {}) {
 
 // ---------- diálogos ----------
 // Videos de una cuenta de TikTok conectada (Display API, permiso video.list). La API de TikTok no deja borrar ni editar
-// videos publicados: cada tarjeta lleva al video en TikTok para hacerlo ahí y, si salió de ACM, al reel en ACM.
+// videos publicados: cada tarjeta lleva al video en TikTok para hacerlo ahí y, si salió de ACM, al video en ACM.
 async function ttVideosDialog(a) {
   const d = openDialog(`Videos de ${esc(accName(a))}`, '<p class="muted"><span class="spin"></span> Trayendo los videos de TikTok…</p>');
   d.classList.add('wide');
@@ -1910,7 +1912,7 @@ async function ttVideosDialog(a) {
             </div>
           </div></article>`;
       }).join('')}</div>
-      <p class="small muted ttv-note">TikTok no permite borrar ni cambiar videos publicados desde otras apps. «Abrir en TikTok» te lleva al video: ahí, con los tres puntos, lo borrás o le cambiás la privacidad. Para cambiar el video en sí, editá el reel en ACM y publicalo de nuevo.</p>`;
+      <p class="small muted ttv-note">TikTok no permite borrar ni cambiar videos publicados desde otras apps. «Abrir en TikTok» te lleva al video: ahí, con los tres puntos, lo borrás o le cambiás la privacidad. Para cambiar el video en sí, editá el video en ACM y publicalo de nuevo.</p>`;
   } catch (e) {
     const scope = /scope|autoriz/i.test(e.message);
     db.innerHTML = `<p class="banner err" style="margin:0">${esc(scope ? 'La cuenta no le dio a ACM permiso para ver sus videos: volvé a conectarla con TikTok (Ver conexión → Conectar con TikTok) y aceptá todos los permisos.' : e.message)}</p>`;
@@ -2011,7 +2013,7 @@ function moveDayDialog(day) {
 function paletteOpen() {
   if ($('dialog.pal')) return;
   const d = document.createElement('dialog'); d.className = 'pal';
-  d.innerHTML = `<div class="pal-in">${icon('search', 18)}<input id="pal-q" placeholder="Buscar proyectos, reels o cuentas… o ir a una pestaña" autocomplete="off" aria-label="Buscar"><kbd>Esc</kbd></div><div class="pal-res" id="pal-res" role="listbox"></div>`;
+  d.innerHTML = `<div class="pal-in">${icon('search', 18)}<input id="pal-q" placeholder="Buscar proyectos, videos o cuentas… o ir a una pestaña" autocomplete="off" aria-label="Buscar"><kbd>Esc</kbd></div><div class="pal-res" id="pal-res" role="listbox"></div>`;
   document.body.append(d); d.addEventListener('close', () => d.remove());
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
   d.showModal();
@@ -2031,7 +2033,7 @@ function paletteOpen() {
     if (my !== seq) return;
     items = [...local,
       ...r.projects.map((x) => ({ g: 'Proyectos', t: x.name, s: [x.role, x.org].filter(Boolean).join(' · '), href: `#/p/${x.id}` })),
-      ...r.reels.map((x) => ({ g: 'Reels', t: x.title, s: `${x.project}${x.kind === 'crudo' ? ' · crudo' : ''}`, href: `#/p/${x.project_id}/reel/${x.id}` })),
+      ...r.reels.map((x) => ({ g: 'Videos', t: x.title, s: `${x.project}${x.kind === 'crudo' ? ' · crudo' : ''}`, href: `#/p/${x.project_id}/reel/${x.id}` })),
       ...r.accounts.map((x) => ({ g: 'Cuentas', t: x.connected_as || at(x.handle), s: `${NETS[x.network]?.name || x.network} · ${x.project}`, href: `#/p/${x.project_id}/cuentas` }))];
     sel = 0; draw();
   };
@@ -2289,14 +2291,14 @@ function distributeDialog(reel) {
   const ya = Object.fromEntries(state.posts.filter((x) => x.reel_id === reel.id).map((x) => [x.network, state.accounts.find((a) => a.id === x.account_id)]));
   const first = {}; A.forEach((a) => { if (!ya[a.network] && a.status === 'conectada' && !first[a.network]) first[a.network] = a.id; });
   const start = new Date(); start.setDate(start.getDate() + (start.getHours() >= 18 ? 1 : 0)); start.setHours(19, 0, 0, 0);
-  const d = openDialog('Repartir reel', `<form class="form" id="dist-form">
+  const d = openDialog('Repartir video', `<form class="form" id="dist-form">
     <p class="muted small">«${esc(reel.title)}» sale en <b>una cuenta por red</b>, con horarios separados. El mismo video en dos cuentas de la misma red hace que la red las bloquee: para más cuentas, subí otra edición del crudo.</p>
     <div class="row"><b class="small">Cuentas</b><span class="spacer"></span><button type="button" class="btn sm ghost" data-none>Ninguna</button></div>
     <div class="acc-pick">${A.map((a) => ya[a.network] ? `<label class="off"><input type="checkbox" disabled>${netBadge(a.network)}${esc(accName(a))}<span class="spacer"></span><span class="small muted">${ya[a.network].id === a.id ? 'ya está acá' : `ya está en ${esc(accName(ya[a.network]))}`}</span></label>`
       : `<label><input type="checkbox" name="acc" value="${a.id}" data-net="${a.network}" ${first[a.network] === a.id ? 'checked' : ''}>${netBadge(a.network)}${esc(accName(a))}<span class="spacer"></span><span class="small muted">${ACC_STATUS[a.status]}</span></label>`).join('') || '<p class="small muted">No hay cuentas activas.</p>'}</div>
     ${A.some((a) => a.network === 'tiktok') ? `<div class="tt-dist" hidden><b class="small">TikTok</b>${ttForm(null)}</div>` : ''}
     ${A.some((a) => a.status !== 'conectada') ? '<p class="hint" style="margin-top:-6px">Las cuentas sin conectar no vienen tildadas: si las elegís, conectalas antes de la hora o esa publicación falla.</p>' : ''}
-    <label class="field">Texto de la publicación<textarea class="textarea" name="caption" rows="3" placeholder="El texto que acompaña al reel, con sus #hashtags">${esc(reel.caption || '')}</textarea><span class="hint">Se guarda en el reel y sale igual en todas las cuentas${reel.hashtags ? `, con ${esc(reel.hashtags)} al final` : ''}</span></label>
+    <label class="field">Texto de la publicación<textarea class="textarea" name="caption" rows="3" placeholder="El texto que acompaña al video, con sus #hashtags">${esc(reel.caption || '')}</textarea><span class="hint">Se guarda en el video y sale igual en todas las cuentas${reel.hashtags ? `, con ${esc(reel.hashtags)} al final` : ''}</span></label>
     <div class="two"><label class="field">Primera publicación<input class="input" type="datetime-local" name="start" value="${localInput(start)}" ${state.project.propaganda_until ? `max="${state.project.propaganda_until}T23:59"` : ''} required></label>
     <label class="field">Separación entre cuentas<select class="select" name="gap"><option value="20">20 minutos</option><option value="45" selected>45 minutos</option><option value="90">1 h 30</option><option value="180">3 horas</option><option value="1440">1 día</option></select></label></div>
     <div class="row"><span class="spacer"></span><button class="btn" type="button" data-close>Cancelar</button><button class="btn accent" type="submit">Programar</button></div>
@@ -2344,7 +2346,7 @@ async function uploadToR2(files) {
     const metas = await Promise.all(files.map(videoMeta));
     for (let i = 0; i < files.length; i += 3) await Promise.all(files.slice(i, i + 3).map((f, k) => putOne(f, links[i + k], i + k)));
     await api(`/api/projects/${pid}/reels/complete`, { method: 'POST', body: { kind, etiqueta: kind === 'crudo' ? state.upEtiqueta || '' : '', descripcion: kind === 'crudo' ? state.upDescripcion || '' : '', buscar: kind === 'crudo' ? state.upBuscar || '' : '', publico: kind === 'crudo' ? state.upPublico || '' : '', items: files.map((f, i) => ({ key: links[i].key, name: f.name, ...metas[i] })) } });
-    toast(`${files.length} ${kind === 'crudo' ? (files.length === 1 ? 'crudo subido' : 'crudos subidos') : (files.length === 1 ? 'reel listo subido' : 'reels listos subidos')}`);
+    toast(`${files.length} ${kind === 'crudo' ? (files.length === 1 ? 'crudo subido' : 'crudos subidos') : (files.length === 1 ? 'video listo subido' : 'videos listos subidos')}`);
   } catch (err) { falloSubida(err); }
   state.uploads = []; render();
 }
@@ -2406,7 +2408,7 @@ async function uploadEnPartes(files) {
     }
     const body = { ids, kind }; if (kind === 'crudo') Object.assign(body, { etiqueta: state.upEtiqueta || '', publico: state.upPublico || '', descripcion: state.upDescripcion || '', buscar: state.upBuscar || '' });
     await api(`/api/projects/${pid}/reels/partes/fin`, { method: 'POST', body });
-    toast(`${files.length} ${kind === 'crudo' ? (files.length === 1 ? 'crudo subido' : 'crudos subidos') : (files.length === 1 ? 'reel listo subido' : 'reels listos subidos')}`);
+    toast(`${files.length} ${kind === 'crudo' ? (files.length === 1 ? 'crudo subido' : 'crudos subidos') : (files.length === 1 ? 'video listo subido' : 'videos listos subidos')}`);
   } catch (err) { falloSubida(err); }
   state.uploads = []; render();
 }
@@ -2519,7 +2521,7 @@ function afterRender(r) {
       const body = { title: rf.title.value.trim(), caption: rf.caption.value, hashtags: rf.hashtags.value };
       if (!rf.kind.disabled) body.kind = rf.kind.value;
       if (rf.source_id) body.source_id = rf.source_id.value || null;
-      try { await api(`/api/reels/${rf.dataset.id}`, { method: 'PUT', body }); toast('Reel guardado'); render(); } catch (err) { fail(err); }
+      try { await api(`/api/reels/${rf.dataset.id}`, { method: 'PUT', body }); toast('Video guardado'); render(); } catch (err) { fail(err); }
     });
   }
   const ct = $('#cg-total');
@@ -2661,27 +2663,43 @@ document.addEventListener('click', async (e) => {
         const d = document.createElement('dialog'); d.className = 'cel-dlg';
         // encima, lo que pone la app de reels (genérico, sin marca de ninguna red): botones a la derecha y cuenta + texto abajo, para ver qué tapa
         const P = state.project || {}, cuenta = String(P.name || 'cuenta').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-        const btn = (i, n) => `<span class="cel-b">${icon(i, 28)}<small>${n || '&nbsp;'}</small></span>`;
+        // íconos como los de Instagram (SVG propios, sin dependencias)
+        const IG = {
+          home: '<path d="M9.005 16.545a2.997 2.997 0 0 1 2.997-2.997A2.997 2.997 0 0 1 15 16.545V22h7V11.543L12 2 2 11.543V22h7.005Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/>',
+          search: '<path d="M19 10.5A8.5 8.5 0 1 1 10.5 2a8.5 8.5 0 0 1 8.5 8.5Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.511 16.511 22 22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/>',
+          plus: '<rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/>',
+          reels: '<rect x="2.5" y="2.5" width="19" height="19" rx="5.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 7.5h19M8 2.5l2.8 5M13.5 2.5l3 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/><path d="M9.8 17.3a.9.9 0 0 1-.45-.79v-4.1a.9.9 0 0 1 1.36-.79l3.55 2.05a.9.9 0 0 1 0 1.58l-3.55 2.05a.9.9 0 0 1-.91 0Z" fill="currentColor"/>',
+          heart: '<path d="M16.792 3.904A4.989 4.989 0 0 1 21.5 9.122c0 3.072-2.652 4.959-5.197 7.222-2.512 2.243-3.865 3.469-4.303 3.652-.295-.218-1.24-1.014-4.28-3.652C5.151 14.081 2.5 12.194 2.5 9.122a4.989 4.989 0 0 1 4.708-5.218 4.21 4.21 0 0 1 3.675 1.941c.84 1.175.98 1.763 1.12 1.763s.278-.588 1.11-1.766a4.17 4.17 0 0 1 3.679-1.938Z" fill="none" stroke="currentColor" stroke-width="2"/>',
+          chat: '<path d="M20.656 17.008a9.993 9.993 0 1 0-3.59 3.615L22 22Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>',
+          send: '<path d="M22 3 9.218 10.083" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/><path d="M11.698 20.334 22 3.001H2l7.218 7.083 2.48 10.25Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>',
+          dots: '<circle cx="12" cy="5" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="19" r="1.7" fill="currentColor"/>',
+          camera: '<path d="M7 4h2l1-1.5h4L15 4h2a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/>',
+          note: '<path d="M9 18V5.5l10-2V16M9 18a2.6 2.6 0 1 1-5.2 0A2.6 2.6 0 0 1 9 18Zm10-2a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 0 1 5.2 0Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>',
+        };
+        const ig = (k, sz) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" aria-hidden="true">${IG[k]}</svg>`;
+        const avt = (cls) => `<span class="${cls}">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : esc((P.name || '?').slice(0, 1).toUpperCase())}</span>`;
+        const btn = (k, n) => `<span class="cel-b">${ig(k, k === 'dots' ? 26 : 28)}<small>${n || ''}</small></span>`;
         d.innerHTML = `<button class="icon-btn cel-close" data-close aria-label="Cerrar">${icon('x')}</button><div class="cel-frame"><div class="cel-scr">
           <div class="cel-vid">
             <video src="${esc(el.dataset.src)}" autoplay loop playsinline></video>
             <div class="cel-ui" aria-hidden="true">
               <div class="cel-top"><div class="cel-sb"><b>9:41</b><i class="cel-isl"></i><span class="ph-sig"><i></i><i></i><i></i><b></b></span></div>
-                <div class="cel-hd"><b>Reels</b>${icon('camera', 26)}</div></div>
-              <div class="cel-side">${btn('heart', '1.284')}${btn('chat', '96')}${btn('send', '')}${btn('dots', '')}<span class="cel-disc">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : ''}</span></div>
-              <div class="cel-foot"><div class="cel-acc"><span class="cel-av">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : esc((P.name || '?').slice(0, 1))}</span><b>${esc(cuenta)}</b><span class="cel-follow">Seguir</span></div>
-                <p class="cel-cap">${esc(el.dataset.cap || '')}</p><span class="cel-mus">${icon('music', 13)} Audio original</span></div>
+                <div class="cel-hd"><b>Reels</b>${ig('camera', 26)}</div></div>
+              <div class="cel-side">${btn('heart', '1.284')}${btn('chat', '96')}${btn('send', '412')}${btn('dots', '')}<span class="cel-disc">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : ''}</span></div>
+              <div class="cel-foot"><div class="cel-acc">${avt('cel-av')}<b>${esc(cuenta)}</b><span class="cel-follow">Seguir</span></div>
+                <p class="cel-cap">${esc(el.dataset.cap || '')}</p><span class="cel-mus">${ig('note', 13)} Audio original</span></div>
               <div class="cel-prog"><i></i></div>
             </div>
             <button type="button" class="cel-play" aria-label="Pausa"></button>
           </div>
-          <div class="cel-nav" aria-hidden="true">${icon('home', 24)}${icon('play', 24)}${icon('send', 24)}${icon('search', 24)}${icon('users', 24)}</div></div></div>`;
+          <div class="cel-nav" aria-hidden="true">${ig('home', 26)}${ig('search', 26)}${ig('plus', 26)}${ig('reels', 26)}${avt('cel-me')}</div><i class="cel-bar"></i></div></div>`;
         const pg = d.querySelector('.cel-prog i'); d.querySelector('video').addEventListener('timeupdate', (e) => { const t = e.target; if (t.duration) pg.style.width = `${(t.currentTime / t.duration) * 100}%`; });
         const v = d.querySelector('video'); d.querySelector('.cel-play').addEventListener('click', () => (v.paused ? v.play() : v.pause()));
         document.body.append(d); d.addEventListener('close', () => d.remove());
         d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
         d.showModal(); break;
       }
+      case 'volver-crudos': state.reelFilter = 'crudo'; break; // sigue el enlace a la pestaña
       case 'reel-filter': state.reelFilter = el.dataset.k; render(); break;
       case 'camp-edit': campDialog(state.camps.campaigns.find((c) => c.id === id)); break;
       case 'camp-del': if (await confirmBox('Borrar campaña', 'Se borra de ACM. Si ya estaba creada en Meta, allá queda en pausa.')) { await api(`/api/campaigns/${id}`, { method: 'DELETE' }); render(); } break;
@@ -2733,7 +2751,7 @@ document.addEventListener('click', async (e) => {
       case 'sel-cancel': state.sel = null; render(); break;
       case 'sel-one': state.sel.has(id) ? state.sel.delete(id) : state.sel.add(id); selSync(); break;
       case 'sel-all': { const V = selVisibles(), todo = V.every((i) => state.sel.has(i)); V.forEach((i) => (todo ? state.sel.delete(i) : state.sel.add(i))); selSync(); break; }
-      case 'sel-del': if (state.sel.size && await borrarReelsDialog([...state.sel])) { state.sel = null; toast('Reels borrados'); render(); } break;
+      case 'sel-del': if (state.sel.size && await borrarReelsDialog([...state.sel])) { state.sel = null; toast('Videos borrados'); render(); } break;
       case 'pz-all': state.pzAll = !state.pzAll; render(); break;
       case 'ap-dec': {
         const ed = el.closest('.ap-ed'); ed.dataset.dec = el.dataset.v;
@@ -2811,7 +2829,7 @@ document.addEventListener('click', async (e) => {
           } catch (err) { fail(err); }
         } });
         break; }
-      case 'del-project': if (await confirmBox('Borrar proyecto', `Se borra «${esc(state.project.name)}» con todas sus cuentas, reels y publicaciones.`)) { await api(`/api/projects/${state.project.id}`, { method: 'DELETE' }); location.hash = ''; toast('Proyecto borrado'); } break;
+      case 'del-project': if (await confirmBox('Borrar proyecto', `Se borra «${esc(state.project.name)}» con todas sus cuentas, videos y publicaciones.`)) { await api(`/api/projects/${state.project.id}`, { method: 'DELETE' }); location.hash = ''; toast('Proyecto borrado'); } break;
     }
   } catch (err) { fail(err); }
 });
