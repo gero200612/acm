@@ -133,8 +133,12 @@ export function cartelCorto(texto, max = MAX_PALABRAS_CARTEL) {
 // Textos de la portada de una versión: línea 2 de 1 a 3 palabras (va enorme) y línea 1 corta. Sin línea 2 propia, vale el cartel de siempre.
 export function lineasDePortada(texto = {}, respaldo = '') {
   const linea2 = cartelCorto(texto.portada_linea2) || respaldo;
-  const linea1 = String(texto.portada_linea1 || '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' ');
-  return { linea1: linea1.toLowerCase() === linea2.toLowerCase() ? '' : linea1, linea2 };
+  // línea 1 corta, estilo Chango («¿Y LA» + «707?»): 4 palabras como mucho y sin repetir la línea 2; si no, va sin línea 1
+  // (una frase larga cortada como «LO QUE PROPONE POSSE PARA LA» + «707» se lee mal)
+  const p1 = String(texto.portada_linea1 || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const norma = (x) => x.toLowerCase().replace(/[¿?¡!.,]/g, '').trim();
+  const linea1 = p1.length && p1.length <= 4 && !norma(p1.join(' ')).includes(norma(linea2)) ? p1.join(' ') : '';
+  return { linea1, linea2 };
 }
 const r1 = (x) => Math.round(x * 10) / 10;
 const r3 = (x) => Math.round(x * 1000) / 1000;

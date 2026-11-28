@@ -999,8 +999,12 @@ casos.push(
     const props = claude.pedidos[0].herramienta.input_schema.properties.versiones.items.properties;
     yes(props.portada_linea1 && props.portada_linea2 && props.portada_texto, 'pide linea1, linea2 y sigue pidiendo portada_texto');
     for (const r of rs) yes(r.portada.texto && !('chango' in r.portada) && r.variables.portada_luz && r.variables.portada_plano && r.variables.portada_lado && !('portada_motivo' in r), 'portada de hoy + variables');
-    eq(lineasDePortada({ portada_linea1: 'Lo que no te cuentan de', portada_linea2: 'La Catedral de San Isidro hoy' }, 'Mirá esto'), { linea1: 'Lo que no te cuentan de', linea2: 'Mirá esto' }, 'una línea 2 larga cae al respaldo');
+    eq(lineasDePortada({ portada_linea1: 'Lo que no te cuentan de', portada_linea2: 'La Catedral de San Isidro hoy' }, 'Mirá esto'), { linea1: '', linea2: 'Mirá esto' }, 'una línea 2 larga cae al respaldo (y una línea 1 de 6 palabras no va)');
     eq(lineasDePortada({ portada_linea1: 'x', portada_linea2: 'Gran Obra' }), { linea1: 'x', linea2: 'Gran Obra' }, 'líneas buenas');
+    // estilo Chango: línea 1 de 4 palabras como mucho y sin repetir la 2 (casos reales del crudo del 707)
+    eq(lineasDePortada({ portada_linea1: 'Lo que propone Posse para la', portada_linea2: '707' }), { linea1: '', linea2: '707' }, 'frase larga cortada: sin línea 1');
+    eq(lineasDePortada({ portada_linea1: 'Así quedó la 707', portada_linea2: '707' }), { linea1: '', linea2: '707' }, 'línea 1 que repite la 2: sin línea 1');
+    eq(lineasDePortada({ portada_linea1: '¿Y la', portada_linea2: '707?' }), { linea1: '¿Y la', linea2: '707?' }, '«¿Y LA / 707?» queda');
     eq(lineasDePortada({ portada_linea1: 'Obra', portada_linea2: 'obra' }).linea1, '', 'la línea 1 no repite la 2');
   }],
   ['Portadas', 'Camino de IA (PORTADA_FONDO_IA=1): receta.portada.chango según el contrato, un fondo por versión en fal con foto como data-URI, luz y plano de las variables', async () => {
