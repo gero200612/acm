@@ -24,6 +24,7 @@ export function crearBancoFondos({ db, dir, publicUrl = '', ahora = () => Date.n
   db.exec(`CREATE TABLE IF NOT EXISTS fondos (
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, lugar TEXT NOT NULL, ref_url TEXT DEFAULT '', luz TEXT NOT NULL, plano TEXT NOT NULL,
   archivo TEXT NOT NULL, referencia TEXT DEFAULT '{}', creado TEXT NOT NULL, ultimo_uso TEXT NOT NULL, tipo TEXT NOT NULL DEFAULT 'foto')`);
+  if (!db.prepare('PRAGMA table_info(fondos)').all().some((c) => c.name === 'rotulo')) db.exec("ALTER TABLE fondos ADD COLUMN rotulo TEXT NOT NULL DEFAULT ''");
   if (!db.prepare('PRAGMA table_info(fondos)').all().some((c) => c.name === 'tipo')) db.exec("ALTER TABLE fondos ADD COLUMN tipo TEXT NOT NULL DEFAULT 'ia'");
   const pub = String(publicUrl || '').replace(/\/+$/, '');
   const iso = (ms) => new Date(ms).toISOString();
@@ -40,13 +41,13 @@ export function crearBancoFondos({ db, dir, publicUrl = '', ahora = () => Date.n
     usar(id) { db.prepare('UPDATE fondos SET ultimo_uso = ? WHERE id = ?').run(iso(ahora()), id); },
     // guarda el fondo recién generado (cuenta como usado ahora)
     // tipo: 'foto' (la foto real directa) o 'ia' (generado por fal); ext: jpg, png o webp
-    guardar({ project_id, lugar, ref_url, luz, plano, referencia, tipo = 'foto', ext = 'jpg' }, bytes) {
+    guardar({ project_id, lugar, ref_url, luz, plano, referencia, tipo = 'foto', ext = 'jpg', rotulo = '' }, bytes) {
       fs.mkdirSync(dir, { recursive: true });
       const archivo = `${crypto.randomUUID()}.${ext}`;
       fs.writeFileSync(path.join(dir, archivo), bytes);
       const t = iso(ahora());
-      db.prepare('INSERT INTO fondos (project_id, lugar, ref_url, luz, plano, archivo, referencia, creado, ultimo_uso, tipo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(project_id, lugar, ref_url || '', luz, plano, archivo, JSON.stringify(referencia || {}), t, t, tipo);
+      db.prepare('INSERT INTO fondos (project_id, lugar, ref_url, luz, plano, archivo, referencia, creado, ultimo_uso, tipo, rotulo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(project_id, lugar, ref_url || '', luz, plano, archivo, JSON.stringify(referencia || {}), t, t, tipo, String(rotulo || ''));
       return archivo;
     },
   };

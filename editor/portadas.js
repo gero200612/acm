@@ -14,7 +14,7 @@ import { MODELOS } from './claude.js';
 export const MODELO_FAL = 'bytedance/seedream/v5.5/edit';
 export const MODELO_FAL_ESCENA = 'bytedance/seedream/v5.5/text-to-image'; // texto a imagen (USD 0,03): fondo de una ESCENA sin fotos usables
 const UA = 'ACM-Editor/1.0 (portadas; contacto por el proyecto)';
-const MAX_CANDIDATAS = 12, MAX_REFS_BANCO = 4, MAX_OPENVERSE = 4 /* pedidos por momento */, MAX_OPENVERSE_EN_LISTA = 6, MAX_BYTES = 5 * 1024 * 1024;
+const MAX_CANDIDATAS = 12, MAX_REFS_BANCO = 4, MAX_OPENVERSE = 4 /* pedidos por momento */, MAX_OPENVERSE_EN_LISTA = 6, MAX_SEARXNG = 3 /* pedidos por momento */, MIN_USABLES = 3, MAX_BYTES = 5 * 1024 * 1024;
 
 // portada_luz es un tinte: calido | neutro | frio | noche (noche solo si la foto ya es de noche). En el camino de IA, además, la luz del fondo generado.
 const LUZ = {
@@ -32,6 +32,8 @@ const PLANO = {
 };
 
 export const normLugar = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// el rótulo («707») identifica el lugar aunque la frase sea otra: mismo rótulo guardado, o (fondos viejos sin rótulo) el rótulo como palabra del lugar
+const mismoRotulo = (f, rotulo) => { const r = normLugar(rotulo); return r.length > 0 && (normLugar(f.rotulo) === r || new RegExp(`(^|[^a-z0-9])${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(normLugar(f.lugar))); };
 const mismoLugar = (a, b) => { a = normLugar(a); b = normLugar(b); return a.length > 0 && b.length > 0 && (a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a)))); };
 
 export const HERRAMIENTA_DECIDIR = {
@@ -97,6 +99,21 @@ export async function buscarOpenverse(consulta, { fetchFn = fetch, limite = 20 }
 }
 // la misma foto de Wikimedia por su miniatura o su original: misma clave (para no repetirla entre Wikimedia y Openverse)
 export const claveDeFoto = (url) => String(url).replace(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/[^/]+)\/thumb\/(.+)\/[^/]+$/, '$1/$2');
+
+// SearXNG (buscador libre que corre local, SEARXNG_URL): primera fuente. Devuelve la original (imagen_url, se baja SOLO con bajarSeguro) y su miniatura (respaldo_url, también por bajarSeguro).
+const dominioDe = (u) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return ''; } };
+// «1600x1066» o «1280×625» (× unicode) → { ancho, alto }; null si no se entiende
+export const resolucionDe = (r) => { const m = String(r || '').match(/(\d{2,6})\s*[x×X]\s*(\d{2,6})/); return m ? { ancho: Number(m[1]), alto: Number(m[2]) } : null; };
+export async function buscarSearxng(consulta, { fetchFn = fetch, url, limite = 20 } = {}) {
+  const u = new URL('/search', url);
+  u.searchParams.set('q', consulta); u.searchParams.set('categories', 'images'); u.searchParams.set('format', 'json'); u.searchParams.set('language', 'es-AR'); u.searchParams.set('safesearch', '1');
+  const r = await fetchFn(u, { headers: { accept: 'application/json', 'user-agent': UA }, signal: AbortSignal.timeout(25000) });
+  if (!r.ok) throw new Error(`SearXNG respondió ${r.status}`);
+  return ((await r.json())?.results || []).filter((x) => /^https:\/\//.test(x.img_src || '')).map((x) => {
+    const res = resolucionDe(x.resolution);
+    return { imagen_url: x.img_src, respaldo_url: /^https:\/\//.test(x.thumbnail_src || '') ? x.thumbnail_src : '', respaldo_seguro: true, pagina_url: x.url || '', fuente: `web/${dominioDe(x.url) || dominioDe(x.img_src)}`, licencia: '', autor: '', titulo: x.title || '', ...(res ? { resolucion: res } : {}) };
+  }).filter((x) => !x.resolucion || Math.min(x.resolucion.ancho, x.resolucion.alto) >= MIN_LADO_CORTO).slice(0, limite);
+}
 
 export async function buscarBrave(consulta, { fetchFn = fetch, clave, limite = 15 } = {}) {
   const u = new URL('https://api.search.brave.com/res/v1/images/search');
@@ -249,45 +266,65 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
       else if ((r.si || 0) > (r.no || 0)) previas.push({ imagen_url: r.imagen_url, pagina_url: r.pagina_url || '', fuente: r.fuente || '', licencia: r.licencia || '', autor: '', titulo: lugar, gusto: true, si: r.si || 0 });
     }
     previas.sort((a, b) => b.si - a.si);
-    const hallazgos = [], errores = [];
-    let pedidosOv = 0, ovCortado = Date.now() < openverseHasta;
-    for (const q of consultas) {
-      try { hallazgos.push(...await buscarWikimedia(q, { fetchFn })); } catch (e) { errores.push(`Wikimedia: ${e.message}`); }
-      if (!ovCortado) {
-        try {
-          const clave = `openverse:${normLugar(q)}`;
-          let rows = cache?.get(clave);
-          if (!rows) {
-            if (pedidosOv >= MAX_OPENVERSE) throw new Error('tope de pedidos por momento');
-            pedidosOv++; rows = await buscarOpenverse(q, { fetchFn }); cache?.set(clave, rows);
-          }
-          hallazgos.push(...rows);
-        } catch (e) { errores.push(`Openverse: ${e.message}`); if (e.limite) { ovCortado = true; openverseHasta = Date.now() + 10 * 60e3; } }
-      }
-      if (env.BRAVE_API_KEY) { try { hallazgos.push(...await buscarBrave(q, { fetchFn, clave: env.BRAVE_API_KEY })); } catch (e) { errores.push(`Brave: ${e.message}`); } }
-    }
-    const vistas = new Set(), todas = [];
-    for (const c of [...previas.slice(0, MAX_REFS_BANCO), ...hallazgos]) {
-      if (bloqueadas.has(c.imagen_url) || vistas.has(claveDeFoto(c.imagen_url)) || !(urlPermitida(c.imagen_url) || /^https:\/\//.test(c.imagen_url))) continue;
-      vistas.add(claveDeFoto(c.imagen_url)); todas.push(c);
-    }
-    // Wikimedia primero (libre), después Openverse y al final Brave; hasta MAX_CANDIDATAS sin llenarlo de una sola fuente
-    const sueltas = todas.filter((c) => !c.gusto), esOv = (c) => c.fuente.startsWith('openverse/');
-    const lista = [...todas.filter((c) => c.gusto), ...sueltas.filter((c) => c.fuente === 'Wikimedia Commons').slice(0, 8), ...sueltas.filter(esOv).slice(0, MAX_OPENVERSE_EN_LISTA), ...sueltas.filter((c) => c.fuente !== 'Wikimedia Commons' && !esOv(c))].slice(0, MAX_CANDIDATAS);
-    if (errores.length) log(`[portadas] búsqueda con fallas: ${errores.join('; ')}`);
-    const bajadas = await Promise.all(lista.map(async (c) => {
-      // host conocido: bajar directo; cualquier otro https (la original de Brave): bajarSeguro, y si falla, la miniatura. fondo_directo = URL que el Estudio puede bajar sin banco
+    const errores = [];
+    const vistas = new Set();
+    const unicas = (xs) => xs.filter((c) => !bloqueadas.has(c.imagen_url) && !vistas.has(claveDeFoto(c.imagen_url)) && (urlPermitida(c.imagen_url) || /^https:\/\//.test(c.imagen_url)) && vistas.add(claveDeFoto(c.imagen_url)));
+    const bajarLista = (lista) => Promise.all(lista.map(async (c) => {
+      // host conocido: bajar directo; cualquier otro https (SearXNG, la original de Brave): bajarSeguro, y si falla, la miniatura. fondo_directo = URL que el Estudio puede bajar sin banco
       if (urlPermitida(c.imagen_url)) { try { return { ...c, fondo_directo: c.imagen_url, ...(await bajar(c.imagen_url, fetchFn)) }; } catch { return null; } }
       try { return { ...c, fondo_directo: c.respaldo_url || '', ...(await bajarSeguro(c.imagen_url, seguro)) }; }
       catch (e) {
         if (!c.respaldo_url) return null;
         log(`[portadas] no bajé la original (${e.message}); uso la miniatura`);
-        try { return { ...c, fondo_directo: c.respaldo_url, ...(await bajar(c.respaldo_url, fetchFn)) }; } catch { return null; }
+        try { return { ...c, fondo_directo: c.respaldo_url, ...(c.respaldo_seguro ? await bajarSeguro(c.respaldo_url, seguro) : await bajar(c.respaldo_url, fetchFn)) }; } catch { return null; }
       }
     }));
     // resolución mínima en el lado corto; y un tope de peso total para que el pedido a Claude entre
     let peso = 0;
-    return bajadas.filter(Boolean).map((c) => ({ ...c, medidas: dimensiones(c.bytes) })).filter((c) => c.medidas && Math.min(c.medidas.ancho, c.medidas.alto) >= MIN_LADO_CORTO).filter((c) => (peso += c.bytes.length) <= 20 * 1024 * 1024);
+    const usables = (xs) => xs.filter(Boolean).map((c) => ({ ...c, medidas: dimensiones(c.bytes) })).filter((c) => c.medidas && Math.min(c.medidas.ancho, c.medidas.alto) >= MIN_LADO_CORTO).filter((c) => (peso += c.bytes.length) <= 20 * 1024 * 1024);
+    // 1) SearXNG (sin SEARXNG_URL se saltea; si falla o viene vacío se sigue con la siguiente fuente)
+    const web = [];
+    if (env.SEARXNG_URL) {
+      let pedidos = 0;
+      for (const q of consultas) {
+        try {
+          const clave = `searxng:${normLugar(q)}`;
+          let rows = cache?.get(clave);
+          if (!rows) {
+            if (pedidos >= MAX_SEARXNG) continue;
+            pedidos++; rows = await buscarSearxng(q, { fetchFn, url: env.SEARXNG_URL }); if (rows.length) cache?.set(clave, rows);
+          }
+          web.push(...rows);
+        } catch (e) { errores.push(`SearXNG: ${e.message}`); }
+      }
+    }
+    const lista1 = [...unicas(previas.slice(0, MAX_REFS_BANCO)), ...unicas(web).slice(0, MAX_CANDIDATAS)].slice(0, MAX_CANDIDATAS);
+    let out = usables(await bajarLista(lista1));
+    // 2) si no hay 3 usables: Wikimedia y Openverse (y Brave si hay clave), como siempre
+    if (out.length < MIN_USABLES) {
+      const hallazgos = [];
+      let pedidosOv = 0, ovCortado = Date.now() < openverseHasta;
+      for (const q of consultas) {
+        try { hallazgos.push(...await buscarWikimedia(q, { fetchFn })); } catch (e) { errores.push(`Wikimedia: ${e.message}`); }
+        if (!ovCortado) {
+          try {
+            const clave = `openverse:${normLugar(q)}`;
+            let rows = cache?.get(clave);
+            if (!rows) {
+              if (pedidosOv >= MAX_OPENVERSE) throw new Error('tope de pedidos por momento');
+              pedidosOv++; rows = await buscarOpenverse(q, { fetchFn }); cache?.set(clave, rows);
+            }
+            hallazgos.push(...rows);
+          } catch (e) { errores.push(`Openverse: ${e.message}`); if (e.limite) { ovCortado = true; openverseHasta = Date.now() + 10 * 60e3; } }
+        }
+        if (env.BRAVE_API_KEY) { try { hallazgos.push(...await buscarBrave(q, { fetchFn, clave: env.BRAVE_API_KEY })); } catch (e) { errores.push(`Brave: ${e.message}`); } }
+      }
+      const todas = unicas(hallazgos), esOv = (c) => c.fuente.startsWith('openverse/');
+      const lista2 = [...todas.filter((c) => c.fuente === 'Wikimedia Commons').slice(0, 8), ...todas.filter(esOv).slice(0, MAX_OPENVERSE_EN_LISTA), ...todas.filter((c) => c.fuente !== 'Wikimedia Commons' && !esOv(c))].slice(0, Math.max(0, MAX_CANDIDATAS - lista1.length) + 4);
+      out = [...out, ...usables(await bajarLista(lista2))];
+    }
+    if (errores.length) log(`[portadas] búsqueda con fallas: ${errores.join('; ')}`);
+    return out.slice(0, MAX_CANDIDATAS);
   }
 
   async function elegirFotos({ lugar, cands }) {
@@ -327,12 +364,13 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
 
   // Reparte los fondos del banco entre las versiones: el que tiene la luz y el plano pedidos; si no, el de la misma luz, el del mismo plano o cualquiera.
   // Nunca el mismo fondo dos veces en el momento. Solo del mismo tipo (foto o IA) que el modo actual. Devuelve, por versión, el fondo del banco o null.
-  function reusarDelBanco({ versiones, lugar, project_id, escena = false }) {
+  function reusarDelBanco({ versiones, lugar, rotulo = '', project_id, escena = false }) {
     // en modo normal las fotos; una ESCENA también reusa sus fondos de IA (después de las fotos)
     const tipos = iaActivo() ? ['ia'] : escena && escenasIaActivo() ? ['foto', 'ia'] : ['foto'];
-    const libres = banco?.disponible && project_id ? banco.fondosDe(project_id).filter((f) => tipos.includes(f.tipo) && mismoLugar(f.lugar, lugar)).sort((a, b) => tipos.indexOf(a.tipo) - tipos.indexOf(b.tipo)) : [];
-    const out = versiones.map(() => null), tomados = new Set();
-    const tomar = (i, ok) => { const f = libres.find((x) => !tomados.has(x.id) && ok(x)); if (f) { tomados.add(f.id); out[i] = f; } };
+    const libres = banco?.disponible && project_id ? banco.fondosDe(project_id).filter((f) => tipos.includes(f.tipo) && (mismoLugar(f.lugar, lugar) || mismoRotulo(f, rotulo))).sort((a, b) => tipos.indexOf(a.tipo) - tipos.indexOf(b.tipo)) : [];
+    const out = versiones.map(() => null), tomados = new Set(), fotosTomadas = new Set();
+    // nunca la misma foto original dos veces en el momento (dos fondos del banco con la misma ref_url son la misma foto con otro tinte)
+    const tomar = (i, ok) => { const f = libres.find((x) => !tomados.has(x.id) && !(x.tipo === 'foto' && x.ref_url && fotosTomadas.has(x.ref_url)) && ok(x)); if (f) { tomados.add(f.id); if (f.tipo === 'foto' && f.ref_url) fotosTomadas.add(f.ref_url); out[i] = f; } };
     versiones.forEach((v, i) => tomar(i, (f) => f.luz === v.luz && f.plano === v.plano));
     versiones.forEach((v, i) => { if (!out[i]) tomar(i, (f) => f.luz === v.luz); });
     versiones.forEach((v, i) => { if (!out[i]) tomar(i, (f) => f.plano === v.plano); });
@@ -355,33 +393,38 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
       const d = await decidir({ momento, texto, territorio: ctx.territorio || '', investigacion: ctx.investigacion || '', barrio: ctx.barrio || '' });
       if (d.motivo) return sin(d.motivo);
       const res = versiones.map(() => null);
-      reusarDelBanco({ versiones, lugar: d.lugar, project_id: ctx.project_id, escena: d.tipo === 'escena' }).forEach((f, i) => {
+      reusarDelBanco({ versiones, lugar: d.lugar, rotulo: d.rotulo, project_id: ctx.project_id, escena: d.tipo === 'escena' }).forEach((f, i) => {
         if (!f) return;
         banco.usar(f.id);
         res[i] = { luz: f.luz, plano: f.plano, reusado: true, chango: changoDe({ fondo_url: banco.url(f), fondo_tipo: f.tipo, luz: f.luz, plano: f.plano, v: versiones[i], ctx, referencia: f.referencia }) };
       });
       const faltan = versiones.map((_, i) => i).filter((i) => !res[i]);
       if (!faltan.length) return res;
-      const nuevas = await generar({ d, versiones: faltan.map((i) => versiones[i]), ctx });
+      const usadas = new Set(res.filter(Boolean).map((r) => r.chango.referencia?.imagen_url).filter(Boolean));
+      const nuevas = await generar({ d, versiones: faltan.map((i) => versiones[i]), ctx, usadas });
       faltan.forEach((i, k) => { res[i] = nuevas[k]; });
       return res;
     } catch (e) { return sin(e.message || String(e)); }
   }
 
   // buscar fotos y elegir; después, por versión, la foto como fondo (o, con PORTADA_FONDO_IA=1, el fondo que genera fal)
-  async function generar({ d, versiones, ctx }) {
+  async function generar({ d, versiones, ctx, usadas = new Set() }) {
     const ia = iaActivo();
     const sin = (motivo) => versiones.map(() => ({ motivo }));
     if (ia && !env.FAL_KEY) return sin('Falta FAL_KEY');
-    const cands = await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs });
+    const cands = (await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs })).filter((c) => !usadas.has(c.imagen_url));
     const sinFotos = (motivo) => (!ia && d.tipo === 'escena' && escenasIaActivo() ? escenaIa({ d, versiones, ctx, motivo }) : sin(motivo));
     if (!cands.length) return sinFotos(`no encontré fotos usables de «${d.lugar}»`);
     const fotos = await elegirFotos({ lugar: d.lugar, cands });
     if (!fotos.length) return sinFotos(`ninguna foto de «${d.lugar}» sirvió (gente o texto en el centro, marcas de agua, poca resolución o no era el lugar)`);
     // con menos fotos que versiones se reusan; si dos versiones comparten foto y también luz y plano, la segunda cambia de plano.
     // La luz es un tinte: «noche» solo con una foto de noche (y con ella, siempre); una foto de día nunca queda en «noche».
+    // Las 3 versiones usan 3 fotos originales DISTINTAS. Si es una ESCENA y hay menos fotos que versiones, las que faltan se generan con IA (cada una con su luz y plano).
+    // Un LUGAR concreto puede repetir la foto: no se inventa el lugar.
+    const conIaSobrante = !ia && d.tipo === 'escena' && escenasIaActivo() && Boolean(env.FAL_KEY) && fotos.length < versiones.length;
+    const versionesFoto = conIaSobrante ? versiones.slice(0, fotos.length) : versiones;
     const usados = new Set(), planos = Object.keys(PLANO), luces = [];
-    const asign = versiones.map((v, i) => {
+    const asign = versionesFoto.map((v, i) => {
       const foto = fotos[i % fotos.length];
       let luz = v.luz;
       if (!ia) {
@@ -394,7 +437,8 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
       usados.add(`${i % fotos.length}|${luz}|${plano}`);
       return { v, foto, luz, plano };
     });
-    return Promise.all(asign.map(async ({ v, foto, luz, plano }) => {
+    const sobrantes = conIaSobrante ? escenaIa({ d, versiones: versiones.slice(fotos.length), ctx, motivo: `solo ${fotos.length} foto(s) distintas de «${d.lugar}»` }) : Promise.resolve([]);
+    const conFoto = await Promise.all(asign.map(async ({ v, foto, luz, plano }) => {
       const lic = [foto.licencia, foto.autor].filter(Boolean).join(' — ');
       const referencia = { lugar: normLugar(d.lugar), imagen_url: foto.imagen_url, pagina_url: foto.pagina_url, fuente: foto.fuente, licencia: lic };
       try {
@@ -410,6 +454,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
         return { luz, plano, chango: changoDe({ fondo_url, fondo_tipo: ia ? 'ia' : 'foto', luz, plano, v, ctx, referencia }) };
       } catch (e) { return { motivo: `${ia ? 'fal' : 'foto'}: ${e.message}` }; }
     }));
+    return [...conFoto, ...await sobrantes];
   }
 
   function promptEscena({ d, luz, plano }) {
@@ -447,7 +492,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
   // al banco; si no se puede guardar devuelve '' y la versión sale igual (con la URL original)
   function guardarFondo({ ctx, d, luz, plano, foto, referencia, bytes, tipo, fondo_tipo }) {
     if (!banco?.disponible || !ctx.project_id) return '';
-    try { return banco.guardar({ project_id: ctx.project_id, lugar: normLugar(d.lugar), ref_url: foto.imagen_url, luz, plano, referencia, tipo: fondo_tipo, ext: extDe(tipo) }, bytes); }
+    try { return banco.guardar({ project_id: ctx.project_id, lugar: normLugar(d.lugar), ref_url: foto.imagen_url, luz, plano, referencia, tipo: fondo_tipo, ext: extDe(tipo), rotulo: normLugar(d.rotulo) }, bytes); }
     catch (e) { log(`[portadas] no pude guardar el fondo en el banco: ${e.message}`); return ''; }
   }
 

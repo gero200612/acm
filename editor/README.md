@@ -55,6 +55,7 @@ Estados del crudo en ACM (`reels.status`): `en_cola`, `transcribiendo`, `buscand
 | `PORTADA_FONDO_IA` | `1` = el fondo lo redibuja fal a partir de la foto (apagado por defecto: el fondo es la foto real directa, guardada en el banco de fondos y servida en `/fondos/`; hace falta `EDITOR_PUBLIC_URL` para servirla) |
 | `FAL_KEY` | solo con `PORTADA_FONDO_IA=1` (el recorte de la persona lo hace el Estudio) |
 | `PORTADA_MODELO` | solo con PORTADA_FONDO_IA=1: modelo de fal del fondo (por defecto `bytedance/seedream/v5.5/edit`; `fal-ai/nano-banana-2/edit` es la alternativa) |
+| `SEARXNG_URL` | primera fuente de fotos de portada: SearXNG (buscador libre local, p. ej. `http://searxng:8080`; GET `/search?categories=images&format=json&language=es-AR&safesearch=1`). Sin la variable se saltea. Orden de fuentes: SearXNG, después Wikimedia + Openverse (si no hay 3 usables), y lo que falte lo genera la IA (solo escenas). Máximo 3 pedidos por momento, caché de 30 días; las imágenes (y su miniatura de respaldo) se bajan solo con la bajada segura (SSRF) |
 | `BRAVE_API_KEY` | opcional: tercera fuente de fotos (Brave Images); las fuentes son Wikimedia Commons, Openverse (sin clave, con caché de 30 días) y Brave |
 
 En ACM: `EDITOR_URL` (si falta, los crudos quedan `en_cola` y no pasa nada) y `EDITOR_TOKEN`.

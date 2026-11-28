@@ -21,7 +21,7 @@ import { paraEstudio } from './runner.js';
 import { crearAnalista, corregirReceta, elegirCuadros } from './analista.js';
 import { tramosAEstado, notasDe } from './mirar.js';
 import { Readable } from 'node:stream';
-import { crearPortadas, buscarOpenverse, claveDeFoto, normLugar, bajar, urlPermitida, dimensiones, ipPrivada, bajarSeguro, lookupFijado } from './portadas.js';
+import { crearPortadas, resolucionDe, buscarOpenverse, claveDeFoto, normLugar, bajar, urlPermitida, dimensiones, ipPrivada, bajarSeguro, lookupFijado } from './portadas.js';
 import { crearBancoFondos, crearCacheBusquedas } from './fondos.js';
 import { lineasDePortada } from './recetas.js';
 const FX21 = JSON.parse(fs.readFileSync(new URL('./banco-datos/trabajo21.json', import.meta.url), 'utf8')); // trabajo 21 real (crudo 60 de Posse, 133 s): transcripción y 2 momentos
@@ -957,6 +957,11 @@ function mundoPortada(o = {}) {
       w.braveToken = init.headers['x-subscription-token'];
       return res(200, { results: brave.map((src, i) => ({ title: `Web ${i}`, url: `https://pagina.test/${i}`, source: 'pagina.test', thumbnail: { src: src + '?t' }, properties: { url: (o.hostOriginal ?? 'sitio-externo.test') ? `https://${o.hostOriginal ?? 'sitio-externo.test'}/${i}.jpg` : '' } })) });
     }
+    if (u.startsWith('http://searxng.test/search')) {
+      w.searxN = (w.searxN || 0) + 1; w.searxUrls = [...(w.searxUrls || []), u];
+      if (o.searxFalla) return res(500, 'x');
+      return res(200, { results: (o.searx ?? []).map((x, i) => ({ title: `Web ${i}`, url: x.pagina ?? `https://www.quepasaweb.com.ar/nota${i}`, img_src: x.img ?? `https://fotos.test/707-${i}.jpg`, thumbnail_src: x.thumb ?? `https://tn.test/t${i}.jpg`, resolution: x.res ?? '1600x1066', engines: ['bing images'], source: 'quepasaweb' })) });
+    }
     if (u.startsWith('https://fal.run/')) {
       const b = JSON.parse(init.body); w.falBodies.push({ modelo: u.slice('https://fal.run/'.length), auth: init.headers.authorization, ...b });
       if (o.falFalla && o.falFalla(w.falBodies.length - 1)) return res(500, 'sin crédito');
@@ -1493,6 +1498,87 @@ casos.push(
     const w4 = mundoPortada({ decision: decision707 });
     const r4 = await armarConPortada(w4, { env: IA });
     yes(w4.falBodies.length === 3 && w4.falBodies.every((x) => /edit$/.test(x.modelo) && x.image_urls) && r4.every((r) => r.portada.chango), 'el camino viejo redibuja la foto con el modelo edit');
+  }],
+);
+
+// --- SearXNG primero, fotos distintas por versión y reuso del banco por rótulo ---
+const SX = { SEARXNG_URL: 'http://searxng.test' };
+const cincoWeb = [0, 1, 2, 3, 4].map(() => ({}));
+casos.push(
+  ['Fuentes de fotos', 'SearXNG va primero (GET /search images json es-AR): con 3 usables no se consulta Wikimedia ni Openverse; fuente web/<dominio>; la original baja SOLO por bajarSeguro; las 3 versiones usan fotos originales distintas', async () => {
+    const w = mundoPortada({ searx: cincoWeb });
+    const rs = await armarConPortada(w, { env: SX });
+    const q = new URL(w.searxUrls[0]).searchParams;
+    eq([q.get('categories'), q.get('format'), q.get('language'), q.get('safesearch')], ['images', 'json', 'es-AR', '1'], 'parámetros');
+    yes(!w.llamadas.some((l) => /wikimedia\.org\/w\/api|openverse/.test(l)), `sin Wikimedia ni Openverse: ${w.llamadas}`);
+    yes(w.pedidosSeguros.length >= 3 && w.pedidosSeguros.every((p) => p.url.startsWith('https://fotos.test/')), 'bajada por bajarSeguro');
+    yes(!w.llamadas.some((l) => l.startsWith('https://fotos.test/')), 'nunca con fetch común');
+    const refs = rs.map((r) => r.portada.chango.referencia);
+    eq(new Set(refs.map((x) => x.imagen_url)).size, 3, '3 fotos originales distintas');
+    yes(refs.every((x) => x.fuente === 'web/quepasaweb.com.ar' && x.licencia === '' && /quepasaweb/.test(x.pagina_url)), `fuente: ${refs[0].fuente}`);
+  }],
+  ['Fuentes de fotos', 'Sin SEARXNG_URL se saltea y usa Wikimedia; si SearXNG falla o viene vacío, sigue con Wikimedia sin frenar; con menos de 3 usables completa con Wikimedia', async () => {
+    const w = mundoPortada({ searx: cincoWeb });
+    await armarConPortada(w, { env: {} });
+    yes(!w.searxN && w.llamadas.some((l) => /wikimedia\.org\/w\/api/.test(l)), 'sin variable: Wikimedia');
+    const w2 = mundoPortada({ searx: cincoWeb, searxFalla: true });
+    const r2 = await armarConPortada(w2, { env: SX });
+    yes(w2.searxN >= 1 && r2.every((r) => r.portada.chango), 'con error 500 sigue con Wikimedia y hay portada');
+    const w3 = mundoPortada({ searx: [] });
+    const r3 = await armarConPortada(w3, { env: SX });
+    yes(r3.every((r) => r.portada.chango), 'vacío: Wikimedia');
+    const w4 = mundoPortada({ searx: [{}] });
+    await armarConPortada(w4, { env: SX });
+    yes(w4.llamadas.some((l) => /wikimedia\.org\/w\/api/.test(l)), 'con 1 usable se completa con Wikimedia');
+  }],
+  ['Fuentes de fotos', 'La resolución de SearXNG con × unicode se entiende (1280×625 no llega: lado corto < 900) y no se baja; caché de 30 días y como mucho 3 pedidos por momento', async () => {
+    eq([resolucionDe('1600x1066'), resolucionDe('1280×625'), resolucionDe('?')], [{ ancho: 1600, alto: 1066 }, { ancho: 1280, alto: 625 }, null], 'resolucionDe');
+    const w = mundoPortada({ searx: [{ res: '1280×625' }, { res: '1600x1066' }, { res: '1600×1200' }, { res: '2000x1500' }] });
+    await armarConPortada(w, { env: SX });
+    yes(!w.pedidosSeguros.some((p) => /707-0\.jpg/.test(p.url)), 'la de 625 px no se baja');
+    const db = abrirDb(':memory:'), cache = crearCacheBusquedas({ db });
+    const w2 = mundoPortada({ searx: cincoWeb, decision: { tipo: 'lugar', lugar: 'Catedral', escena: 'x', consultas: ['a uno', 'b dos', 'c tres', 'd cuatro'] } });
+    await armarConPortada(w2, { env: SX, cache });
+    eq(w2.searxN, 3, 'como mucho 3 pedidos por momento');
+    const w3 = mundoPortada({ searx: cincoWeb, decision: { tipo: 'lugar', lugar: 'Catedral', escena: 'x', consultas: ['a uno', 'b dos', 'c tres'] } });
+    await armarConPortada(w3, { env: SX, cache });
+    yes(!w3.searxN, 'la segunda vez sale de la caché');
+  }],
+  ['Fuentes de fotos', 'Escena con 1 sola foto usable: la foto + 2 fondos generados con IA distintos; un LUGAR con 1 foto repite la foto (no se inventa); sin FAL_KEY la escena repite', async () => {
+    const w = mundoPortada({ searx: [{}], wiki: [], brave: [], decision: decision707 });
+    const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' } });
+    eq(rs.map((r) => r.portada.chango.fondo_tipo).sort(), ['foto', 'ia', 'ia'], '1 foto + 2 IA');
+    eq(w.falBodies.length, 2, 'fal solo para las 2 que faltan');
+    eq(new Set(w.falBodies.map((b) => b.prompt)).size, 2, 'cada una con su luz y plano');
+    yes(w.falBodies.every((b) => /"707"/.test(b.prompt)), 'con el rótulo');
+    const w2 = mundoPortada({ searx: [{}], wiki: [], brave: [] });
+    const r2 = await armarConPortada(w2, { env: { ...SX, FAL_KEY: 'k-fal' } });
+    eq([w2.falBodies.length, r2.every((r) => r.portada.chango.fondo_tipo === 'foto')], [0, true], 'lugar: repite la foto sin IA');
+    const w3 = mundoPortada({ searx: [{}], wiki: [], brave: [], decision: decision707 });
+    const r3 = await armarConPortada(w3, { env: SX });
+    eq([w3.falBodies.length, r3.every((r) => r.portada.chango.fondo_tipo === 'foto')], [0, true], 'sin FAL_KEY la escena repite');
+  }],
+  ['Fondos', 'Reuso por rótulo: el banco tiene fondos del «colectivo linea 707» y el momento nombra otro lugar con rótulo «707»: cuentan como el mismo lugar (también los viejos sin rótulo); se guarda el rótulo; sin repetir foto dentro del momento ni usados en 7 días', async () => {
+    const b = bancoDeFondos();
+    for (const [luz, plano] of [['calido', 'lejos'], ['neutro', 'medio'], ['frio', 'cerca']]) b.banco.guardar({ project_id: 1, tipo: 'ia', lugar: 'colectivo linea 707 en san isidro', luz, plano, referencia: { imagen_url: '' } }, JPG(luz.length));
+    b.dias(8);
+    const w = mundoPortada({ ...sinFotos, decision: { ...decision707, lugar: 'parada de colectivo cerca de Av. Centenario' } });
+    const rs = await armarConPortada(w, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1) });
+    eq([w.falBodies.length, rs.every((r) => r.portada.chango.reusado !== false && r.portada.chango.fondo_url.includes('/fondos/'))], [0, true], 'reusa los 3 sin fal');
+    eq(new Set(rs.map((r) => r.portada.chango.fondo_url)).size, 3, 'sin repetir dentro del momento');
+    const w2 = mundoPortada({ ...sinFotos, decision: { ...decision707, lugar: 'parada de colectivo cerca de Av. Centenario' } });
+    await armarConPortada(w2, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1), momento: { ...MOM, id: 3, idx: 2 } });
+    eq(w2.falBodies.length, 3, 'recién usados (7 días): se generan nuevos');
+    const nuevos = filas(b).filter((x) => x.id > 3);
+    yes(nuevos.length === 3 && nuevos.every((x) => x.rotulo === '707'), 'el rótulo se guarda en la tabla fondos');
+    b.dias(8);
+    const w3 = mundoPortada({ ...sinFotos, decision: { ...decision707, lugar: 'otra cosa distinta' } });
+    const r3 = await armarConPortada(w3, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1), momento: { ...MOM, id: 4, idx: 3 } });
+    eq(w3.falBodies.length, 0, 'con el mismo rótulo (guardado) también se reusa'); yes(r3.every((r) => r.portada.chango), 'con portada');
+    const w4 = mundoPortada({ ...sinFotos, decision: { ...decision707, rotulo: '', lugar: 'otra cosa distinta' } });
+    b.dias(8);
+    await armarConPortada(w4, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1), momento: { ...MOM, id: 5, idx: 4 } });
+    eq(w4.falBodies.length, 3, 'sin rótulo ni mismo lugar no se reusa');
   }],
 );
 
