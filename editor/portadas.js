@@ -46,6 +46,7 @@ export const HERRAMIENTA_DECIDIR = {
       lugar: { type: 'string', description: 'Nombre del lugar o de la escena, corto, CON el identificador concreto si lo hay (ej.: «Catedral de San Isidro», «colectivo línea 707 en San Isidro», «patrullero en calle arbolada de Boulogne»)' },
       rotulo: { type: 'string', description: 'Opcional: texto muy corto que identifica la escena y puede verse en un cartel (ej.: «707» para una línea de colectivo); vacío si no hay' },
       escena: { type: 'string', description: 'En inglés, una frase: qué se ve en el fondo' },
+      territorio_terminos: { type: 'array', items: { type: 'string' }, description: 'Nombres del territorio del proyecto y sus localidades o barrios, para reconocer si una foto es de ahí (ej.: «San Isidro», «Martínez», «Boulogne»); solo si de verdad los conocés' },
       consultas: { type: 'array', items: { type: 'string' }, description: 'De 2 a 4 búsquedas de fotos, de la más específica a la más general, CORTAS (2 a 4 palabras, ej.: «colectivo 707», «línea 707 San Isidro», y al final una más amplia como «colectivo San Isidro»): conservan el número de línea, nombre propio, calle o club del momento; el buscador exige todas las palabras, una consulta larga no devuelve nada' },
     },
     required: ['tipo', 'lugar', 'escena', 'consultas'],
@@ -63,7 +64,35 @@ export const HERRAMIENTA_ELEGIR = {
     required: ['elegidas'],
   },
 };
-const SYSTEM_ELEGIR = `Elegís fotos reales para usar TAL CUAL de fondo de una portada vertical: el Estudio recorta el centro de la foto a 9:16 y pone a una persona recortada adelante, con la cabeza en el centro. Elegí hasta 3 que muestren el lugar pedido desde ángulos o encuadres DISTINTOS (no tres casi iguales) y que sirvan así: al recortar el centro a 9:16 no deben quedar gente, autos ni carteles o texto en primer plano, ni un objeto fino (mástil, poste, farol) justo en el centro donde va la cabeza. Descartá también marcas de agua, logos, baja calidad o fotos que NO sean ese lugar (ojo con homónimos de otros países). Las marcadas «gustó» tienen prioridad si cumplen todo lo demás. Para cada elegida decí si es de día o de noche (noche solo si ya lo es). Si ninguna sirve, devolvé la lista vacía.`;
+const SYSTEM_ELEGIR = `Elegís fotos reales para usar TAL CUAL de fondo de una portada vertical: el Estudio recorta el centro de la foto a 9:16 y pone a una persona recortada adelante, con la cabeza en el centro. Elegí hasta 3 que muestren el lugar pedido desde ángulos o encuadres DISTINTOS (no tres casi iguales) y que sirvan así: al recortar el centro a 9:16 no deben quedar gente, autos ni carteles o texto en primer plano, ni un objeto fino (mástil, poste, farol) justo en el centro donde va la cabeza. Descartá también marcas de agua, logos, baja calidad o fotos que NO sean ese lugar (ojo con homónimos de otros países). Las marcadas «gustó» tienen prioridad si cumplen todo lo demás. Para cada elegida decí si es de día o de noche (noche solo si ya lo es). Si ninguna sirve, devolvé la lista vacía.
+Cada foto viene con el título y el dominio de la página donde está. DESCARTÁ la foto si la nota (título, dominio) o la imagen nombran o muestran a un político, partido o municipio que no sea el propio candidato o territorio (por ejemplo «Lanús», «Kicillof», «Milei», «Tigre», «Vicente López»), o si hay logos, carteles o banderas partidarias. Ante la duda, descartá.`;
+
+// --- pertenencia al territorio y bancos de stock ---
+// bancos de fotos genéricas: nunca sirven de fondo de un dirigente local
+const STOCK = /(^|\.)(pexels|unsplash|pixabay|shutterstock|istockphoto|istock|freepik|depositphotos|adobestock|stock\.adobe|gettyimages|getty|123rf|dreamstime|alamy|bigstockphoto|stocksy|pond5|vecteezy|canstockphoto|pxhere|stockvault|rawpixel|burst\.shopify|picjumbo|lifeofpix|kaboompics|stockphotos?|storyblocks|envato|elements\.envato)\.[a-z.]+$/;
+export const esStock = (url) => { const h = dominioDe(url); return Boolean(h) && STOCK.test(h); };
+// términos genéricos que no distinguen un territorio
+const GENERICOS = new Set(['buenos aires', 'argentina', 'provincia', 'partido', 'gba', 'conurbano', 'caba', 'pba', 'distrito', 'zona norte', 'gran buenos aires']);
+// localidades de partidos conocidos (se suman cuando el territorio, la investigación o el barrio nombran el partido)
+const LOCALIDADES = { 'san isidro': ['martinez', 'acassuso', 'beccar', 'boulogne', 'villa adelina'] };
+// términos del territorio: los de Ajustes (separados por coma, «y», «/»), los que dedujo Claude y las localidades del partido
+export function terminosTerritorio({ territorio = '', investigacion = '', barrio = '', deducidos = [] } = {}) {
+  const set = new Set();
+  const agregar = (t) => { const n = normLugar(t); if (n.length >= 3 && !GENERICOS.has(n)) set.add(n); };
+  String(territorio).split(/[,;/]|\s+y\s+/i).forEach(agregar);
+  (Array.isArray(deducidos) ? deducidos : []).forEach(agregar);
+  agregar(barrio);
+  const base = normLugar([territorio, investigacion, barrio, ...(Array.isArray(deducidos) ? deducidos : [])].join(' '));
+  for (const [partido, locs] of Object.entries(LOCALIDADES)) if (new RegExp(`(^|[^a-z0-9])${partido}($|[^a-z0-9])`).test(base)) { agregar(partido); locs.forEach(agregar); }
+  return [...set];
+}
+const textoDeUrl = (u) => { try { const x = new URL(String(u)); return decodeURIComponent(`${x.hostname} ${x.pathname}`).replace(/[-_./+]+/g, ' '); } catch { return String(u || '').replace(/[-_./+]+/g, ' '); } };
+// ¿el título, la página o la descripción nombran el territorio?
+export function nombraTerritorio(c, terminos) {
+  if (!terminos?.length) return true; // sin territorio conocido no hay con qué comparar
+  const h = normLugar([c.titulo, textoDeUrl(c.pagina_url), c.descripcion].filter(Boolean).join(' | '));
+  return terminos.some((t) => new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(h));
+}
 
 // --- fuentes de fotos ---
 const sinHtml = (s) => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
@@ -79,7 +108,7 @@ export async function buscarWikimedia(consulta, { fetchFn = fetch, limite = 15 }
     const i = p.imageinfo?.[0];
     if (!i || !/^image\/(jpeg|png|webp)$/.test(i.mime || '') || Math.min(i.thumbwidth || i.width || 0, i.thumbheight || i.height || 0) < MIN_LADO_CORTO) continue;
     const m = i.extmetadata || {};
-    out.push({ imagen_url: i.thumburl || i.url, pagina_url: i.descriptionurl || '', fuente: 'Wikimedia Commons', licencia: sinHtml(m.LicenseShortName?.value), autor: sinHtml(m.Artist?.value).slice(0, 80), titulo: String(p.title || '').replace(/^File:/, '') });
+    out.push({ imagen_url: i.thumburl || i.url, pagina_url: i.descriptionurl || '', fuente: 'Wikimedia Commons', licencia: sinHtml(m.LicenseShortName?.value), autor: sinHtml(m.Artist?.value).slice(0, 80), titulo: String(p.title || '').replace(/^File:/, ''), descripcion: sinHtml(m.ImageDescription?.value).slice(0, 300) });
   }
   return out;
 }
@@ -95,7 +124,7 @@ export async function buscarOpenverse(consulta, { fetchFn = fetch, limite = 20 }
   return ((await r.json())?.results || [])
     .filter((x) => /^https:\/\//.test(x.url || '') && Math.min(Number(x.width) || 0, Number(x.height) || 0) >= MIN_LADO_CORTO)
     .map((x) => ({ imagen_url: x.url, respaldo_url: /^https:\/\//.test(x.thumbnail || '') ? x.thumbnail : '', pagina_url: x.foreign_landing_url || '', fuente: `openverse/${x.source || 'web'}`,
-      licencia: [String(x.license || '').toUpperCase(), x.license_version].filter(Boolean).join(' '), autor: sinHtml(x.creator).slice(0, 80), titulo: x.title || '' }));
+      licencia: [String(x.license || '').toUpperCase(), x.license_version].filter(Boolean).join(' '), autor: sinHtml(x.creator).slice(0, 80), titulo: x.title || '', descripcion: sinHtml(x.description).slice(0, 300) }));
 }
 // la misma foto de Wikimedia por su miniatura o su original: misma clave (para no repetirla entre Wikimedia y Openverse)
 export const claveDeFoto = (url) => String(url).replace(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/[^/]+)\/thumb\/(.+)\/[^/]+$/, '$1/$2');
@@ -111,7 +140,7 @@ export async function buscarSearxng(consulta, { fetchFn = fetch, url, limite = 2
   if (!r.ok) throw new Error(`SearXNG respondió ${r.status}`);
   return ((await r.json())?.results || []).filter((x) => /^https:\/\//.test(x.img_src || '')).map((x) => {
     const res = resolucionDe(x.resolution);
-    return { imagen_url: x.img_src, respaldo_url: /^https:\/\//.test(x.thumbnail_src || '') ? x.thumbnail_src : '', respaldo_seguro: true, pagina_url: x.url || '', fuente: `web/${dominioDe(x.url) || dominioDe(x.img_src)}`, licencia: '', autor: '', titulo: x.title || '', ...(res ? { resolucion: res } : {}) };
+    return { imagen_url: x.img_src, respaldo_url: /^https:\/\//.test(x.thumbnail_src || '') ? x.thumbnail_src : '', respaldo_seguro: true, pagina_url: x.url || '', fuente: `web/${dominioDe(x.url) || dominioDe(x.img_src)}`, licencia: '', autor: '', titulo: x.title || '', descripcion: sinHtml(x.content).slice(0, 300), ...(res ? { resolucion: res } : {}) };
   }).filter((x) => !x.resolucion || Math.min(x.resolucion.ancho, x.resolucion.alto) >= MIN_LADO_CORTO).slice(0, limite);
 }
 
@@ -258,10 +287,10 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     const lugar = String(d.lugar || '').trim();
     if (d.tipo === 'ninguno' || !lugar || !consultas.length) return { motivo: 'no hay un lugar ni una escena que mostrar sin inventar' };
     if (d.tipo !== 'lugar' && !territorio && !investigacion && !barrio) return { motivo: 'el tema no es un lugar y el proyecto no tiene territorio cargado' };
-    return { lugar, escena: String(d.escena || '').trim(), consultas, tipo: d.tipo, rotulo: String(d.rotulo || '').replace(/\s+/g, ' ').trim().slice(0, 20) };
+    return { lugar, deducidos: (Array.isArray(d.territorio_terminos) ? d.territorio_terminos : []).map((t) => String(t).trim()).filter(Boolean).slice(0, 12), escena: String(d.escena || '').trim(), consultas, tipo: d.tipo, rotulo: String(d.rotulo || '').replace(/\s+/g, ' ').trim().slice(0, 20) };
   }
 
-  async function candidatas({ lugar, consultas, refs }) {
+  async function candidatas({ lugar, consultas, refs, terminos = [] }) {
     const bloqueadas = new Set(), previas = [];
     for (const r of Array.isArray(refs) ? refs : []) {
       if (!r?.imagen_url || !mismoLugar(r.lugar, lugar) || !(urlPermitida(r.imagen_url) || /^https:\/\//.test(r.imagen_url))) continue; // las del banco: hosts conocidos o https (que baja bajarSeguro)
@@ -271,7 +300,14 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     previas.sort((a, b) => b.si - a.si);
     const errores = [];
     const vistas = new Set();
-    const unicas = (xs) => xs.filter((c) => !bloqueadas.has(c.imagen_url) && !vistas.has(claveDeFoto(c.imagen_url)) && (urlPermitida(c.imagen_url) || /^https:\/\//.test(c.imagen_url)) && vistas.add(claveDeFoto(c.imagen_url)));
+    const descartadas = { stock: 0, territorio: 0 };
+    // sin banco de stock y (salvo las que ya gustaron) con el territorio en el título, la página o la descripción
+    const pertenece = (c) => {
+      if (esStock(c.pagina_url) || esStock(c.imagen_url)) { descartadas.stock++; return false; }
+      if (!c.gusto && !nombraTerritorio(c, terminos)) { descartadas.territorio++; return false; }
+      return true;
+    };
+    const unicas = (xs) => xs.filter(pertenece).filter((c) => !bloqueadas.has(c.imagen_url) && !vistas.has(claveDeFoto(c.imagen_url)) && (urlPermitida(c.imagen_url) || /^https:\/\//.test(c.imagen_url)) && vistas.add(claveDeFoto(c.imagen_url)));
     const bajarLista = (lista) => Promise.all(lista.map(async (c) => {
       // host conocido: bajar directo; cualquier otro https (SearXNG, la original de Brave): bajarSeguro, y si falla, la miniatura. fondo_directo = URL que el Estudio puede bajar sin banco
       if (urlPermitida(c.imagen_url)) { try { return { ...c, fondo_directo: c.imagen_url, ...(await bajar(c.imagen_url, fetchFn)) }; } catch { return null; } }
@@ -326,14 +362,15 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
       const lista2 = [...todas.filter((c) => c.fuente === 'Wikimedia Commons').slice(0, 8), ...todas.filter(esOv).slice(0, MAX_OPENVERSE_EN_LISTA), ...todas.filter((c) => c.fuente !== 'Wikimedia Commons' && !esOv(c))].slice(0, Math.max(0, MAX_CANDIDATAS - lista1.length) + 4);
       out = [...out, ...usables(await bajarLista(lista2))];
     }
+    if (descartadas.stock || descartadas.territorio) log(`[portadas] descarté ${descartadas.stock} de bancos de stock y ${descartadas.territorio} sin mención del territorio`);
     if (errores.length) log(`[portadas] búsqueda con fallas: ${errores.join('; ')}`);
     return out.slice(0, MAX_CANDIDATAS);
   }
 
-  async function elegirFotos({ lugar, cands }) {
-    const bloques = [{ type: 'text', text: `Lugar pedido: «${lugar}». Candidatas:` }];
+  async function elegirFotos({ lugar, cands, territorio = '' }) {
+    const bloques = [{ type: 'text', text: `Lugar pedido: «${lugar}».${territorio ? ` Territorio propio: ${territorio}.` : ''} Candidatas:` }];
     cands.forEach((c, i) => {
-      bloques.push({ type: 'text', text: `Foto ${i + 1}${c.gusto ? ' (gustó)' : ''}: ${c.titulo} — ${c.fuente}` });
+      bloques.push({ type: 'text', text: `Foto ${i + 1}${c.gusto ? ' (gustó)' : ''}: «${c.titulo}» — dominio de la página: ${dominioDe(c.pagina_url) || '(sin dato)'} — ${c.fuente}` });
       bloques.push({ type: 'image', source: { type: 'base64', media_type: c.tipo, data: c.bytes.toString('base64') } });
     });
     const r = await claude.estructurado({ modelo, system: SYSTEM_ELEGIR, usuario: bloques, herramienta: HERRAMIENTA_ELEGIR, maxTokens: 1500, esfuerzo: 'low' });
@@ -415,10 +452,11 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     const ia = iaActivo();
     const sin = (motivo) => versiones.map(() => ({ motivo }));
     if (ia && !env.FAL_KEY) return sin('Falta FAL_KEY');
-    const cands = (await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs })).filter((c) => !usadas.has(c.imagen_url));
+    const terminos = terminosTerritorio({ territorio: ctx.territorio, investigacion: ctx.investigacion, barrio: ctx.barrio, deducidos: d.deducidos });
+    const cands = (await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs, terminos })).filter((c) => !usadas.has(c.imagen_url));
     const sinFotos = (motivo) => (!ia && d.tipo === 'escena' && escenasIaActivo() ? escenaIa({ d, versiones, ctx, motivo }) : sin(motivo));
-    if (!cands.length) return sinFotos(`no encontré fotos usables de «${d.lugar}»`);
-    const fotos = await elegirFotos({ lugar: d.lugar, cands });
+    if (!cands.length) return sinFotos(`no encontré fotos usables de «${d.lugar}» que nombren el territorio`);
+    const fotos = await elegirFotos({ lugar: d.lugar, cands, territorio: ctx.territorio || terminos[0] || '' });
     if (!fotos.length) return sinFotos(`ninguna foto de «${d.lugar}» sirvió (gente o texto en el centro, marcas de agua, poca resolución o no era el lugar)`);
     // con menos fotos que versiones se reusan; si dos versiones comparten foto y también luz y plano, la segunda cambia de plano.
     // La luz es un tinte: «noche» solo con una foto de noche (y con ella, siempre); una foto de día nunca queda en «noche».
@@ -460,12 +498,19 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     return [...conFoto, ...await sobrantes];
   }
 
-  function promptEscena({ d, luz, plano }) {
-    return `Photorealistic vertical 9:16 background photo of an everyday scene in Argentina: ${d.escena || d.lugar}. ${LUZ[luz] || LUZ.neutro} ${PLANO[plano] || PLANO.medio} `
+  // ambiente del territorio para la escena generada
+  function ambiente(ctx = {}) {
+    const t = normLugar([ctx.territorio, ctx.barrio, ctx.investigacion].join(' '));
+    if (/(^|[^a-z0-9])san isidro($|[^a-z0-9])/.test(t)) return 'Setting: San Isidro, Buenos Aires province, Argentina: tree-lined residential streets, low houses, wide sidewalks, leafy and calm suburb. No legible signs. ';
+    return ctx.territorio ? `Setting: ${ctx.territorio}, Argentina: typical streets and houses of that area. ` : '';
+  }
+  function promptEscena({ d, luz, plano, ctx }) {
+    return `Photorealistic vertical 9:16 background photo of an everyday scene in Argentina: ${d.escena || d.lugar}. ${ambiente(ctx)}${LUZ[luz] || LUZ.neutro} ${PLANO[plano] || PLANO.medio} `
       + 'No people, no faces, no company logos or brand marks. Leave the lower half visually calm and uncluttered. '
       + (d.rotulo ? `A bus-stop sign, street sign or similar sign inside the scene clearly shows the text "${d.rotulo}" in large legible letters. ` : 'No readable text.');
   }
 
+  const descripcionEscena = (d) => String(d.lugar || d.escena || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   async function fondoFalTexto({ prompt }) {
     const r = await fetchFn(`https://fal.run/${modeloEscena()}`, { method: 'POST', headers: { authorization: `Key ${env.FAL_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt, num_images: 1, output_format: 'jpeg', image_size: { width: 1152, height: 2048 } }), signal: AbortSignal.timeout(300000) });
     if (!r.ok) throw new Error(`fal respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -481,9 +526,9 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     const planos = Object.keys(PLANO);
     return Promise.all(versiones.map(async (v, i) => {
       const luz = LUZ[v.luz] ? v.luz : 'neutro', plano = PLANO[v.plano] ? v.plano : planos[i % planos.length];
-      const referencia = { lugar: normLugar(d.lugar), imagen_url: '', pagina_url: '', fuente: 'IA (fal, texto a imagen)', licencia: '' };
+      const referencia = { lugar: normLugar(d.lugar), imagen_url: '', pagina_url: '', fuente: 'IA', licencia: '', descripcion: descripcionEscena(d) };
       try {
-        const fondo_url0 = await fondoFalTexto({ prompt: promptEscena({ d, luz, plano }) });
+        const fondo_url0 = await fondoFalTexto({ prompt: promptEscena({ d, luz, plano, ctx }) });
         let bytes = null, tipo = 'image/jpeg';
         try { ({ bytes, tipo } = await bajar(fondo_url0, fetchFn, { hosts: HOSTS_FAL, max: 15 * 1024 * 1024 })); } catch (e) { log(`[portadas] no pude bajar el fondo de fal: ${e.message}`); }
         const archivo = bytes ? guardarFondo({ ctx, d, luz, plano, foto: { imagen_url: '' }, referencia, bytes, tipo, fondo_tipo: 'ia' }) : '';

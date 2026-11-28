@@ -945,23 +945,23 @@ function mundoPortada(o = {}) {
     w.llamadas.push(u.split('?')[0]);
     if (u.startsWith('https://commons.wikimedia.org/w/api.php')) {
       if (o.wikiFalla) return res(500, 'x');
-      const pages = Object.fromEntries(wiki.map((src, i) => [String(i), { title: `File:Catedral ${i}.jpg`, index: i + 1, imageinfo: [{ thumburl: src, url: src, descriptionurl: `https://commons.test/File:Catedral${i}`, mime: 'image/jpeg', width: 3000, height: 2000, extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, Artist: { value: '<a href="x">Ana</a>' } } }] }]));
+      const pages = Object.fromEntries(wiki.map((src, i) => [String(i), { title: `File:Catedral San Isidro ${i}.jpg`, index: i + 1, imageinfo: [{ thumburl: src, url: src, descriptionurl: `https://commons.test/File:Catedral${i}`, mime: 'image/jpeg', width: 3000, height: 2000, extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, Artist: { value: '<a href="x">Ana</a>' } } }] }]));
       pages.x = { title: 'File:Plano.svg', index: 99, imageinfo: [{ thumburl: 'https://upload.wikimedia.org/x.png', mime: 'image/svg+xml', width: 3000, height: 2000 }] };
       return res(200, { query: { pages } });
     }
     if (u.startsWith('https://api.openverse.org/v1/images/?')) {
       w.openverse = (w.openverse || 0) + 1; w.ovConsultas = [...(w.ovConsultas || []), new URL(u).searchParams.get('q')]; w.ovUA = init.headers['user-agent'];
       if (o.ov429) return res(429, 'throttled');
-      return res(200, { results: (o.ov ?? []).map((x, i) => ({ id: `ov${i}`, title: `OV ${i}`, url: x.url ?? `https://sitio-externo.test/ov${i}.jpg`, thumbnail: `https://api.openverse.org/v1/images/ov${i}/thumb/`, width: x.width ?? 2000, height: x.height ?? 1300, license: 'by', license_version: '4.0', creator: 'Ana', foreign_landing_url: `https://flickr.test/ov${i}`, source: 'flickr' })) });
+      return res(200, { results: (o.ov ?? []).map((x, i) => ({ id: `ov${i}`, title: `OV San Isidro ${i}`, url: x.url ?? `https://sitio-externo.test/ov${i}.jpg`, thumbnail: `https://api.openverse.org/v1/images/ov${i}/thumb/`, width: x.width ?? 2000, height: x.height ?? 1300, license: 'by', license_version: '4.0', creator: 'Ana', foreign_landing_url: `https://flickr.test/ov${i}`, source: 'flickr' })) });
     }
     if (u.startsWith('https://api.search.brave.com/')) {
       w.braveToken = init.headers['x-subscription-token'];
-      return res(200, { results: brave.map((src, i) => ({ title: `Web ${i}`, url: `https://pagina.test/${i}`, source: 'pagina.test', thumbnail: { src: src + '?t' }, properties: { url: (o.hostOriginal ?? 'sitio-externo.test') ? `https://${o.hostOriginal ?? 'sitio-externo.test'}/${i}.jpg` : '' } })) });
+      return res(200, { results: brave.map((src, i) => ({ title: `Web San Isidro ${i}`, url: `https://pagina.test/${i}`, source: 'pagina.test', thumbnail: { src: src + '?t' }, properties: { url: (o.hostOriginal ?? 'sitio-externo.test') ? `https://${o.hostOriginal ?? 'sitio-externo.test'}/${i}.jpg` : '' } })) });
     }
     if (u.startsWith('http://searxng.test/search')) {
       w.searxN = (w.searxN || 0) + 1; w.searxUrls = [...(w.searxUrls || []), u];
       if (o.searxFalla) return res(500, 'x');
-      return res(200, { results: (o.searx ?? []).map((x, i) => ({ title: `Web ${i}`, url: x.pagina ?? `https://www.quepasaweb.com.ar/nota${i}`, img_src: x.img ?? `https://fotos.test/707-${i}.jpg`, thumbnail_src: x.thumb ?? `https://tn.test/t${i}.jpg`, resolution: x.res ?? '1600x1066', engines: ['bing images'], source: 'quepasaweb' })) });
+      return res(200, { results: (o.searx ?? []).map((x, i) => ({ title: x.titulo ?? `Web San Isidro ${i}`, url: x.pagina ?? `https://www.quepasaweb.com.ar/nota${i}`, img_src: x.img ?? `https://fotos.test/707-${i}.jpg`, thumbnail_src: x.thumb ?? `https://tn.test/t${i}.jpg`, resolution: x.res ?? '1600x1066', engines: ['bing images'], source: 'quepasaweb' })) });
     }
     if (u.startsWith('https://fal.run/')) {
       const b = JSON.parse(init.body); w.falBodies.push({ modelo: u.slice('https://fal.run/'.length), auth: init.headers.authorization, ...b });
@@ -1502,6 +1502,51 @@ casos.push(
     const w4 = mundoPortada({ decision: decision707 });
     const r4 = await armarConPortada(w4, { env: IA });
     yes(w4.falBodies.length === 3 && w4.falBodies.every((x) => /edit$/.test(x.modelo) && x.image_urls) && r4.every((r) => r.portada.chango), 'el camino viejo redibuja la foto con el modelo edit');
+  }],
+);
+
+// --- Pertenencia al territorio: stock, otra ciudad, otro país y otro municipio/político se descartan ---
+const malasPosse = [
+  { titulo: 'Perro paseando por el parque', pagina: 'https://www.pexels.com/photo/perro-paseando-123/', img: 'https://images.pexels.com/p1.jpg' },
+  { titulo: 'Colectivo línea 168', pagina: 'https://commons.test/colectivo-168-capital', img: 'https://fotos.test/c168.jpg' },
+  { titulo: 'Colectivo línea 12, Bedford', pagina: 'https://flickr.test/bedford/12', img: 'https://fotos.test/bedford.jpg' },
+  { titulo: 'Lanús y Kicillof entregaron 10 nuevos patrulleros', pagina: 'https://www.desanisidro.com/nota/lanus-kicillof-patrulleros', img: 'https://fotos.test/lanus.jpg' },
+];
+const deSanIsidro = [1, 2, 3].map((i) => ({ titulo: `Patrullero en calle de Martínez ${i}`, pagina: `https://www.sanisidro.test/notas/patrullero-${i}`, img: `https://fotos.test/si${i}.jpg` }));
+const sxMalas = (xs) => xs.map((x) => ({ titulo: x.titulo, pagina: x.pagina, img: x.img }));
+casos.push(
+  ['Pertenencia', 'Stock, otra ciudad, otro país y otro municipio con político: todos descartados antes de la visión; sin ninguna del territorio, una ESCENA se genera con IA con ambiente de San Isidro y la referencia dice fuente IA con su descripción', async () => {
+    const esc = { tipo: 'escena', lugar: 'patrullero en calle arbolada', escena: 'a police car on a street', consultas: ['patrullero San Isidro'] };
+    const w = mundoPortada({ ...sinFotos, searx: sxMalas(malasPosse), decision: esc });
+    const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' }, ctx: { ...CTX(1), territorio: 'San Isidro' } });
+    eq(w.imagenes ?? 0, 0, 'ninguna llegó a la visión');
+    eq(w.falBodies.length, 3, 'IA para las 3 versiones');
+    yes(w.falBodies.every((b) => /tree-lined/.test(b.prompt) && /low houses/.test(b.prompt) && /wide sidewalks/.test(b.prompt)), 'ambiente del territorio en el prompt');
+    for (const r of rs) {
+      const ref = r.portada.chango.referencia;
+      eq([ref.fuente, ref.licencia, ref.imagen_url], ['IA', '', ''], 'referencia de IA');
+      yes(/patrullero/.test(ref.descripcion), `descripción: ${ref.descripcion}`);
+    }
+  }],
+  ['Pertenencia', 'Con las 4 malas y una de San Isidro: queda solo la válida (llega a la visión con título y dominio, y la regla de políticos/municipios); las demás versiones se completan con IA', async () => {
+    const esc = { tipo: 'escena', lugar: 'patrullero en calle arbolada', escena: 'a police car on a street', consultas: ['patrullero San Isidro'] };
+    const w = mundoPortada({ ...sinFotos, searx: sxMalas([...malasPosse, deSanIsidro[0]]), decision: esc });
+    const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' }, banco: bancoDeFondos().banco, ctx: { ...CTX(1), territorio: 'San Isidro' } });
+    eq(w.imagenes, 1, 'solo la de San Isidro llega a la visión');
+    yes(w.visionTextos.some((t) => /Patrullero en calle de Martínez/.test(t) && /sanisidro\.test/.test(t)), `título y dominio: ${w.visionTextos.join(' | ')}`);
+    const vis = w.claude.pedidos.find((x) => x.herramienta.name === 'elegir_fotos_portada');
+    yes(/Lanús/.test(vis.system) && /Kicillof/.test(vis.system) && /Ante la duda/.test(vis.system), 'la regla de otros políticos y municipios');
+    eq(rs.filter((r) => r.portada.chango.referencia.fuente === 'IA').length, 2, 'las otras 2 versiones son IA');
+    yes(rs.some((r) => r.portada.chango.referencia.pagina_url.includes('sanisidro.test')), 'una es la foto válida');
+  }],
+  ['Pertenencia', 'Un LUGAR sin ninguna foto del territorio sale de cuadro (sin IA); las localidades de San Isidro (Boulogne, Martínez…) cuentan, y la mención puede venir de la descripción', async () => {
+    const lugar = { tipo: 'lugar', lugar: 'Plaza Mitre', escena: 'a plaza', consultas: ['Plaza Mitre'] };
+    const w = mundoPortada({ ...sinFotos, searx: sxMalas(malasPosse), decision: lugar });
+    const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' }, ctx: CTX(1) });
+    eq([w.falBodies.length, rs.some((r) => r.portada.chango)], [0, false], 'lugar: sin IA ni chango');
+    const w2 = mundoPortada({ ...sinFotos, searx: [{ titulo: 'Plaza', pagina: 'https://otro.test/plaza-boulogne', img: 'https://fotos.test/b.jpg' }, { titulo: 'Plaza', pagina: 'https://otro.test/plaza', img: 'https://fotos.test/c.jpg' }], decision: lugar });
+    await armarConPortada(w2, { env: SX, ctx: CTX(1) });
+    eq(w2.imagenes, 1, 'la URL con Boulogne pasa; la que no nombra nada, no');
   }],
 );
 
