@@ -111,6 +111,7 @@ const SOMBRA = [
 // El editor: lo de la sombra y además decide qué reel va (Para aprobar, aprobar/rechazar, comentar).
 const EDITOR = [
   ...SOMBRA,
+  ['GET', /^\/api\/reels\/\d+\/descargar$/], // bajar el original de un crudo o una edición
   ['GET', /^\/api\/projects\/\d+\/review$/],
   ['POST', /^\/api\/clips\/[^/]+\/review$/],
   ['GET', /^\/api\/reels\/\d+\/comments$/],

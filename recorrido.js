@@ -950,6 +950,15 @@ export function recorridoCases(sb) {
         eq((await box.api('POST', `/api/reels/${done.j[0].id}/editar`, { clave: '2006' })).status, 409, 'mandar al editor sin editor conectado: 409');
       } finally { await box.stop(); }
     }],
+    [G('editor'), 'Descargar: baja el original del crudo con su nombre; uno archivado da 410 y uno inexistente 404', async () => {
+      const r = await sb.box.raw(`/api/reels/${c.crudo}/descargar`);
+      // en R2 redirige a un link firmado que fuerza la descarga; del disco, la manda directo como adjunto
+      const disp = r.status === 302 ? decodeURIComponent(new URL(r.headers.get('location')).searchParams.get('response-content-disposition') || '') : r.headers.get('content-disposition') || '';
+      yes([200, 302].includes(r.status) && /attachment/.test(disp), `descarga: ${r.status} ${disp}`);
+      const arch = sb.box.write("INSERT INTO reels (project_id, title, file, kind, archived_at) VALUES (?, 'Viejo', 'v.mp4', 'crudo', '2026-01-01 00:00')", c.p).lastInsertRowid;
+      eq((await api('GET', `/api/reels/${arch}/descargar`)).status, 410, 'archivado');
+      eq((await api('GET', '/api/reels/999999/descargar')).status, 404, 'inexistente');
+    }],
     [G('editor'), 'Mandar al editor otra vez: el general lo manda y el crudo vuelve a la cola; un reel listo o inexistente da 404', async () => {
       eq((await api('POST', `/api/reels/${c.crudo}/editar`)).status, 403, 'sin clave');
       eq((await api('POST', `/api/reels/${c.crudo}/editar`, { clave: '2005' })).status, 403, 'clave mal');

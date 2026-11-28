@@ -32,6 +32,8 @@ const B = () => env().bucket;
 
 export const putUrl = (key, type) => getSignedUrl(s3(), new PutObjectCommand({ Bucket: B(), Key: key, ContentType: type }), { expiresIn: 6 * 3600 });
 export const getUrl = (key, seconds = 3600) => getSignedUrl(s3(), new GetObjectCommand({ Bucket: B(), Key: key }), { expiresIn: seconds });
+// link firmado que el navegador DESCARGA (no abre) con el nombre dado
+export const getDownloadUrl = (key, nombre, seconds = 3600) => getSignedUrl(s3(), new GetObjectCommand({ Bucket: B(), Key: key, ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(nombre)}` }), { expiresIn: seconds });
 export async function head(key) {
   try { const r = await s3().send(new HeadObjectCommand({ Bucket: B(), Key: key })); return { size: Number(r.ContentLength) || 0, type: r.ContentType || '' }; }
   catch (e) { if (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound') return null; throw e; }

@@ -19,7 +19,7 @@ import { ask, askError, agentReady } from './agent.js';
 import { initTrace, traced, mask } from './trace.js';
 import { runBanco } from './banco.js';
 import { probe, review } from './mp4probe.js';
-import { r2Ready, putUrl, getUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
+import { r2Ready, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
 import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots } from './rules.js';
 import { FIELDS, makeVault, publicFields, mergeFields, testConnection } from './connections.js';
 import { makeState, readState, authUrl, exchange, oauthReady, redirectUri, PUBLIC_URL } from './oauth.js';
@@ -456,6 +456,19 @@ app.get('/oauth/:network/callback', async (req, res) => {
   if (err) return back(a.project_id, { conexion: 'error', motivo: err });
   const missing = got.missing.length ? ` Faltó autorizar: ${got.missing.join(', ')}.` : '';
   back(a.project_id, { conexion: 'ok', cuenta: get('SELECT connected_as FROM accounts WHERE id = ?', a.id).connected_as + missing });
+});
+// descargar el ORIGINAL de un crudo o una edición (no la vista liviana), con un nombre legible
+app.get('/api/reels/:id/descargar', async (req, res) => {
+  const r = get("SELECT id, title, file, original_name, storage, archived_at FROM reels WHERE id = ?", req.params.id);
+  if (!r) return res.status(404).json({ error: 'No existe' });
+  if (r.archived_at) return res.status(410).json({ error: 'El archivo ya se borró por la limpieza automática' });
+  const ext = path.extname(r.file) || path.extname(r.original_name || '') || '.mp4';
+  const base = String(r.original_name ? path.basename(r.original_name, path.extname(r.original_name)) : r.title || `reel-${r.id}`).replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 120) || `reel-${r.id}`;
+  const nombre = `${base}${ext}`;
+  if (r.storage === 'r2') { try { return res.redirect(302, await getDownloadUrl(r.file, nombre)); } catch { return res.status(502).json({ error: 'No pudimos abrir el archivo en el almacenamiento' }); } }
+  const ruta = path.join(UPLOADS, path.basename(r.file));
+  if (!fs.existsSync(ruta)) return res.status(404).json({ error: 'El archivo no está en el servidor' });
+  res.download(ruta, nombre);
 });
 // los videos en R2 se ven con un link firmado de una hora; los del disco, directo
 app.get('/media/:file', requireMedia, async (req, res, next) => {
