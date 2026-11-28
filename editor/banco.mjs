@@ -1509,16 +1509,22 @@ casos.push(
     eq(rangosDelPedido('tomá la parte del asado, 3 a 5 personas', 133).rangos, [], 'números sueltos no son rangos');
     eq(rangosDelPedido('del 1:00 al 1:30 y del 1:20 al 1:50', 133, ps).avisos.length, 1, 'los que se pisan: el segundo se ignora');
   }],
-  ['Pedido', 'Crudo 60 (transcripción real): el pedido da exactamente 2 momentos ≈ 64–87 s y 105–126 s, sin llamar a Claude, con los bordes en límite de palabra', async () => {
+  ['Pedido', 'Crudo 60 (transcripción real): el pedido da exactamente 2 momentos cerca de 64–87 s y 105–126 s (±3 s), sin llamar a Claude, con los bordes en una pausa natural (≥ 0,3 s o fin de frase) y las 6 recetas con largo completo', async () => {
     const ps = FX21.transcripcion.palabras;
     const claude = { async estructurado() { throw new Error('no se debe llamar a Claude'); } };
     const res = await crearElegirMomentos({ claude })({ transcripcion: FX21.transcripcion, aprendizajes: [], buscar: PEDIDO_60 });
     eq(res.momentos.length, 2, 'dos momentos');
     const [a, b] = res.momentos;
-    yes(Math.abs(a.inicio_s - 64) <= 0.5 && Math.abs(a.fin_s - 87) <= 0.5 && Math.abs(b.inicio_s - 105) <= 0.5 && Math.abs(b.fin_s - 126) <= 0.5, `tiempos ${a.inicio_s}–${a.fin_s} y ${b.inicio_s}–${b.fin_s}`);
+    yes(Math.abs(a.inicio_s - 64) <= 3 && Math.abs(a.fin_s - 87) <= 3 && Math.abs(b.inicio_s - 105) <= 3 && Math.abs(b.fin_s - 126) <= 3, `tiempos ${a.inicio_s}–${a.fin_s} y ${b.inicio_s}–${b.fin_s}`);
     for (const m of res.momentos) {
       yes(!ps.some((p) => p.inicio_s < m.inicio_s - 1e-6 && m.inicio_s < p.fin_s - 1e-6) && !ps.some((p) => p.inicio_s < m.fin_s - 1e-6 && m.fin_s < p.fin_s - 1e-6), 'no corta ninguna palabra');
       yes(m.tema && m.motivo && m.estado === 'elegido' && m.pedido === true, 'con tema, motivo y elegido');
+    }
+    const hayPausa = (t, tipo) => ps.some((p, i) => { const sig = ps[i + 1]; const borde = tipo === 'fin' ? p.fin_s : sig?.inicio_s; return borde !== undefined && Math.abs(borde - t) < 1e-6 && (/[.?!…]$/.test(p.texto.trim()) || (sig && sig.inicio_s - p.fin_s >= 0.3)); });
+    for (const m of res.momentos) yes(hayPausa(m.inicio_s, 'inicio') && hayPausa(m.fin_s, 'fin'), `${m.inicio_s}–${m.fin_s} no cae en una pausa`);
+    for (const m of res.momentos) {
+      const rs = await crearArmarRecetas({ claude: claudeFalso() })({ momento: { ...m, datos: m }, transcripcion: FX21.transcripcion, aprendizajes: [] });
+      eq(rs.map((r) => r.variables.largo), ['completo', 'completo', 'completo'], 'las 3 versiones con largo completo');
     }
     eq(res.notas, [], 'sin avisos');
     console.log(`      crudo 60: ${a.inicio_s}–${a.fin_s} s y ${b.inicio_s}–${b.fin_s} s`);

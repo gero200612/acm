@@ -66,10 +66,11 @@ const puedeSinKaraoke = (estilo) => !(Array.isArray(estilo?.karaoke) && estilo.k
 // Las elecciones de las 3 versiones: [{gancho, subtitulos, musica, ritmo, largo, transicion, karaoke, explora}]. `estilo` limita las opciones (el del público del fragmento).
 // Karaoke: el del estilo del público; si lo aprendido dice que ganó «sin» y el estilo deja apagarlo, las 2 versiones que siguen a la ganadora van sin karaoke
 // y la tercera (la que explora) queda como el estilo manda: no se apaga el karaoke para explorar.
-export function elegirVariables({ semilla = 0, aprendizajes, estilo, gancho } = {}) {
+export function elegirVariables({ semilla = 0, aprendizajes, estilo, gancho, largo } = {}) {
   const karaoke = karaokeDe(estilo);
   const sin = karaoke && puedeSinKaraoke(estilo) && normalizarAprendizajes(aprendizajes).karaoke === 'sin';
-  return elegirEstilos({ semilla, aprendizajes, estilo, gancho }).map((v) => ({ ...v, karaoke: sin && !v.explora ? false : karaoke }));
+  // largo: un momento que viene de un pedido con minutos va siempre «completo» (el equipo pidió ese tramo): se diferencian en el resto
+  return elegirEstilos({ semilla, aprendizajes, estilo, gancho }).map((v) => ({ ...v, ...(largo ? { largo } : {}), karaoke: sin && !v.explora ? false : karaoke }));
 }
 function elegirEstilos({ semilla = 0, aprendizajes, estilo, gancho: pedido } = {}) {
   const O = opcionesPermitidas(estilo);
@@ -264,7 +265,7 @@ export function validarTextos(resp) {
 export function crearArmarRecetas({ claude, modelo = MODELOS.textos, portadas = null, log = console.log } = {}) {
   return async ({ momento, transcripcion, palabras, aprendizajes, marca = {}, pedidos, ejemplosTextos = [], portada = {}, gancho_pedido } = {}) => {
     palabras = palabras || transcripcion?.palabras || [];
-    const vars = elegirVariables({ semilla: momento.idx ?? momento.id ?? 0, aprendizajes, estilo: momento.datos?.publico_estilo, gancho: gancho_pedido });
+    const vars = elegirVariables({ semilla: momento.idx ?? momento.id ?? 0, aprendizajes, estilo: momento.datos?.publico_estilo, gancho: gancho_pedido, ...(momento.datos?.por_pedido === true ? { largo: 'completo' } : {}) });
     const tr = Array.isArray(momento.datos?.tramos) && momento.datos.tramos.length > 1 ? momento.datos.tramos : [momento];
     const enMomento = palabras.filter((p) => tr.some((x) => p.fin_s > x.inicio_s && p.inicio_s < x.fin_s));
     const candidatas = vars.some((v) => GANCHOS_CON_ADELANTO.includes(v.gancho)) ? frasesCandidatas(palabras, momento) : [];
