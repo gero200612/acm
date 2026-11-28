@@ -21,10 +21,22 @@ services:
       - ESTUDIO_EMPRESA=${ESTUDIO_EMPRESA}
       - ESTUDIO_CLAVE=${ESTUDIO_CLAVE}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - FAL_KEY=${FAL_KEY}
+      - SEARXNG_URL=http://searxng:8080
+    depends_on: [searxng]
     ports:
       - '4000:4000'
     volumes:
       - editor-data:/data
+  # Buscador de fotos de portada para el editor (gratis, sin clave): solo en la red interna, sin puertos afuera.
+  searxng:
+    profiles: ['editor']
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET}
+    volumes:
+      - ./editor/searxng/settings.yml:/etc/searxng/settings.yml:ro
 volumes:
   acm-data:
   editor-data:

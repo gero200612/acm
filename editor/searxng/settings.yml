@@ -1,0 +1,9 @@
+# SearXNG del editor de ACM: buscador de imágenes libre y gratis (Google, Bing, Brave, Qwant, Flickr…) que responde en JSON.
+# Solo lo usa el editor por la red interna de docker (no se publica afuera). La clave va por la variable SEARXNG_SECRET.
+use_default_settings: true
+server:
+  limiter: false
+  image_proxy: false
+search:
+  formats: [html, json]
+  safe_search: 1
