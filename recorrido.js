@@ -950,6 +950,15 @@ export function recorridoCases(sb) {
         eq((await box.api('POST', `/api/reels/${done.j[0].id}/editar`, { clave: '2006' })).status, 409, 'mandar al editor sin editor conectado: 409');
       } finally { await box.stop(); }
     }],
+    [G('editor'), 'Borrar versiones: con la clave borra todas las ediciones del crudo y deja el crudo; sin clave 403', async () => {
+      const cr = sb.box.write("INSERT INTO reels (project_id, title, file, kind) VALUES (?, 'Crudo bv', 'bv.mp4', 'crudo')", c.p).lastInsertRowid;
+      for (const t of ['A', 'B', 'C']) sb.box.write("INSERT INTO reels (project_id, title, file, kind, source_id) VALUES (?, ?, ?, 'listo', ?)", c.p, `V${t}`, `v${t}.mp4`, cr);
+      eq((await api('POST', `/api/reels/${cr}/borrar-versiones`, {})).status, 403, 'sin clave');
+      const r = await api('POST', `/api/reels/${cr}/borrar-versiones`, { clave: '2006' });
+      eq([r.status, r.j?.borrados], [200, 3], 'borra las 3');
+      eq(sb.box.sql('SELECT count(*) n FROM reels WHERE source_id = ?', cr)[0].n, 0, 'sin versiones');
+      eq(sb.box.sql('SELECT count(*) n FROM reels WHERE id = ?', cr)[0].n, 1, 'el crudo queda');
+    }],
     [G('editor'), 'Descargar: baja el original del crudo con su nombre; uno archivado da 410 y uno inexistente 404', async () => {
       const r = await sb.box.raw(`/api/reels/${c.crudo}/descargar`);
       // en R2 redirige a un link firmado que fuerza la descarga; del disco, la manda directo como adjunto

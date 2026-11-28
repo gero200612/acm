@@ -125,7 +125,7 @@ const CONTENT = { sombra: SOMBRA, editor: EDITOR };
 // también lo técnico que su pantalla no muestra: conectar anuncios, importar investigación y la memoria del agente
 const ADMIN_DENY = [['DELETE', /^\/api\/projects\/\d+$/], ['PUT', /^\/api\/projects\/\d+\/ads$/], ['POST', /^\/api\/projects\/\d+\/ads(\/[a-z]+)?$/],
   ['POST', /^\/api\/projects\/\d+\/knowledge\/import$/], ['GET', /^\/api\/projects\/\d+\/memory$/],
-  ['POST', /^\/api\/reels\/\d+\/editar$/]]; // mandar un crudo al editor otra vez: técnico, solo general
+  ['POST', /^\/api\/reels\/\d+\/editar$/], ['POST', /^\/api\/reels\/\d+\/borrar-versiones$/]]; // mandar al editor otra vez y borrar todas las versiones: solo general
 const hit = (list, m, p) => list.some(([mm, re]) => mm === m && re.test(p));
 
 // ¿Puede este usuario hacer este pedido? → null si sí, o { status, error }.

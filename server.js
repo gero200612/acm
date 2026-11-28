@@ -1038,10 +1038,11 @@ app.post('/api/projects/:id/reels/complete', async (req, res) => {
   // un crudo recién subido va al editor; sin EDITOR_URL queda en cola y listo
   for (const r of out) if (r.kind === 'crudo') sendToEditor(r).catch((e) => console.error('editor:', e.message));
 });
+const CLAVE_EDITOR_SHA = '6f6a4e56098cfd9af29e3ae549503b370211a4e94421457fe4cfd39a38a1fa08'; // sha256 de la clave que piden «Mandar al editor» y «Borrar versiones»
 // volver a mandar un crudo al editor (si cuando se subió el editor estaba apagado o el túnel cambió); solo general
 app.post('/api/reels/:id/editar', async (req, res) => {
   // pide una clave para no mandarlo sin querer (se guarda solo su sha256)
-  const dada = crypto.createHash('sha256').update(String(req.body?.clave ?? '')).digest(), quiere = Buffer.from('6f6a4e56098cfd9af29e3ae549503b370211a4e94421457fe4cfd39a38a1fa08', 'hex');
+  const dada = crypto.createHash('sha256').update(String(req.body?.clave ?? '')).digest(), quiere = Buffer.from(CLAVE_EDITOR_SHA, 'hex');
   if (!crypto.timingSafeEqual(dada, quiere)) return res.status(403).json({ error: 'Clave incorrecta' });
   const r = get("SELECT * FROM reels WHERE id = ? AND kind = 'crudo' AND archived_at = ''", req.params.id);
   if (!r) return res.status(404).json({ error: 'No existe ese crudo' });
@@ -1127,6 +1128,15 @@ app.delete('/api/reels/:id', async (req, res) => {
   const r = get('SELECT * FROM reels WHERE id = ?', req.params.id);
   const n = r ? await borrarReels([r]) : 0;
   res.json({ ok: true, borrados: n });
+});
+// Borrar TODAS las versiones (ediciones) de un crudo, para rehacerlas de cero. Solo general y con la clave (como «Mandar al editor»).
+app.post('/api/reels/:id/borrar-versiones', async (req, res) => {
+  const dada = crypto.createHash('sha256').update(String(req.body?.clave ?? '')).digest(), quiere = Buffer.from(CLAVE_EDITOR_SHA, 'hex');
+  if (!crypto.timingSafeEqual(dada, quiere)) return res.status(403).json({ error: 'Clave incorrecta' });
+  const c = get("SELECT id FROM reels WHERE id = ? AND kind = 'crudo'", req.params.id);
+  if (!c) return res.status(404).json({ error: 'No existe ese crudo' });
+  const rows = all("SELECT * FROM reels WHERE source_id = ? AND kind != 'crudo'", c.id);
+  res.json({ ok: true, borrados: rows.length ? await borrarReels(rows) : 0 });
 });
 // Varios juntos, todos del mismo proyecto: si uno es de otro, no se borra ninguno.
 app.post('/api/projects/:id/reels/borrar', async (req, res) => {
