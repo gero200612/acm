@@ -1488,24 +1488,35 @@ kbd { font: 600 11px var(--sans); border: 1px solid var(--line); border-radius: 
 .ver-cel { align-self: center; }
 .cel-dlg { padding: 0; border: 0; background: transparent; max-height: 100vh; overflow: visible; }
 .cel-dlg::backdrop { background: rgba(10,10,12,.88); }
-.cel-frame { height: min(92vh, 900px); aspect-ratio: 9 / 16; background: #000; border-radius: 34px; padding: 10px; box-shadow: 0 0 0 2px #34363c, 0 30px 80px rgba(0,0,0,.6); display: flex; align-items: center; }
-.cel-scr { position: relative; width: 100%; height: 100%; border-radius: 26px; overflow: hidden; background: #000; }
-.cel-scr video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cel-ui { position: absolute; inset: 0; z-index: 1; isolation: isolate; pointer-events: none; color: #fff; font-size: 13px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
-.cel-ui::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 32%; background: linear-gradient(transparent, rgba(0,0,0,.45)); z-index: -1; }
-.cel-side { position: absolute; right: 10px; bottom: 96px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
-.cel-b { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.cel-frame { --w: min(400px, 92vw, calc(92vh * 9 / 18.6)); width: var(--w); aspect-ratio: 9 / 18.6; background: #0b0b0d; border-radius: 46px; padding: 9px; box-shadow: 0 0 0 2px #3a3b40, 0 30px 80px rgba(0,0,0,.6); }
+.cel-scr { position: relative; width: 100%; height: 100%; border-radius: 38px; overflow: hidden; background: #000; display: flex; flex-direction: column; }
+.cel-vid { position: relative; flex: none; width: 100%; aspect-ratio: 9 / 16; background: #000; overflow: hidden; }
+.cel-vid video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cel-ui { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #fff; font-size: 13px; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.cel-top { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.5), transparent); padding-bottom: 14px; }
+.cel-sb { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 12px 24px 4px; font-size: 13px; font-weight: 700; }
+.cel-isl { position: absolute; left: 50%; top: 9px; transform: translateX(-50%); width: 86px; height: 24px; background: #000; border-radius: 20px; }
+.cel-sb .ph-sig i, .cel-sb .ph-sig b { background: #fff; border-color: #fff; } .cel-sb .ph-sig b { background: transparent; } .cel-sb .ph-sig b::after { background: #fff; }
+.cel-hd { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 0; font-size: 21px; }
+.cel-hd svg { filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.cel-side { position: absolute; right: 8px; bottom: 16px; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.cel-b { width: 48px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .cel-b svg { filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
-.cel-b small { font-size: 12px; font-weight: 600; }
-.cel-disc { width: 30px; height: 30px; border-radius: 8px; border: 2px solid #fff; background: #333; overflow: hidden; }
+.cel-b small { font-size: 12px; font-weight: 600; line-height: 1; }
+.cel-disc { width: 30px; height: 30px; border-radius: 8px; border: 2px solid #fff; background: #333; overflow: hidden; margin-top: 2px; }
 .cel-disc img, .cel-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cel-foot { position: absolute; left: 12px; right: 64px; bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
+.cel-foot { position: absolute; left: 12px; right: 66px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
 .cel-acc { display: flex; align-items: center; gap: 8px; }
-.cel-av { width: 30px; height: 30px; border-radius: 50%; background: #555; overflow: hidden; display: grid; place-items: center; font-weight: 700; }
-.cel-follow { border: 1px solid rgba(255,255,255,.8); border-radius: 8px; padding: 2px 9px; font-size: 12px; font-weight: 600; }
+.cel-av { width: 32px; height: 32px; border-radius: 50%; background: #555; overflow: hidden; display: grid; place-items: center; font-weight: 700; flex: none; }
+.cel-follow { border: 1px solid rgba(255,255,255,.85); border-radius: 8px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
 .cel-cap { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
 .cel-mus { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
-.cel-play { position: absolute; inset: 0; z-index: 2; background: transparent; border: 0; cursor: pointer; }
+.cel-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.3); } .cel-prog i { display: block; height: 100%; width: 0; background: #fff; }
+.cel-vid::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: linear-gradient(transparent, rgba(0,0,0,.45)); pointer-events: none; }
+.cel-ui { z-index: 2; }
+.cel-play { position: absolute; inset: 0; z-index: 3; background: transparent; border: 0; cursor: pointer; }
+.cel-nav { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-around; padding: 0 6px 8px; color: #fff; background: #000; }
+.cel-nav svg:nth-child(2) { stroke-width: 2.6; }
 .cel-close { position: fixed; top: 16px; right: 16px; background: #fff; color: #121316; width: 40px; height: 40px; border-radius: 50%; }
 .ap-redo-chk > span { display: flex; flex-direction: column; gap: 2px; }
 /* celular: crudos y lista del calendario como tarjetas (las tablas se salían de la pantalla) */
@@ -1574,12 +1585,12 @@ kbd { font: 600 11px var(--sans); border: 1px solid var(--line); border-radius: 
 
 /* Contenido: crudos con sus ediciones; detalle del crudo por momento */
 .cd-list { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
-.cd { position: relative; display: flex; gap: 16px; background: var(--surface); border: 1px solid var(--line);  border-radius: var(--r); padding: 14px 44px 14px 14px; }
-.cd-thumb { position: relative; width: 96px; flex: none; aspect-ratio: 9/16; border-radius: 10px; overflow: hidden; background: #1b1c20; display: block; }
+.cd { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 16px; background: var(--surface); border: 1px solid var(--line);  border-radius: var(--r); padding: 14px 44px 14px 14px; }
+.cd-thumb { position: relative; width: 112px; align-self: start; aspect-ratio: 9 / 16; height: auto; border-radius: 10px; overflow: hidden; background: #1b1c20; display: block; }
 .cd-thumb img, .cd-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cd-tag { position: absolute; left: 6px; top: 6px; background: #4b33c9; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; }
 .cd-gone { color: #aaa; font-size: 12px; display: flex; height: 100%; align-items: center; justify-content: center; text-align: center; }
-.cd-body { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.cd-body { min-width: 0; align-self: stretch; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .cd-title { font-weight: 700; font-size: 16px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .cd-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .cd-eds { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -1654,3 +1665,16 @@ kbd { font: 600 11px var(--sans); border: 1px solid var(--line); border-radius: 
 .ap-portada-v button[data-v="no"][aria-pressed="true"] { background: #fdecee; border-color: #e5484d; }
 .ap-ref { display: flex; gap: 8px; align-items: center; text-decoration: none; color: inherit; }
 .ap-ref img { width: 56px; height: 72px; object-fit: cover; border-radius: 6px; flex: none; }
+
+/* acciones de la tarjeta del crudo: una sola fila abajo de todo, del mismo tamaño y estilo */
+.cd-acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 8px; margin-right: -30px; }
+.cd-acts .btn { width: 100%; height: 38px; padding: 0 8px; white-space: normal; line-height: 1.15; text-align: center; font-size: 13px; }
+@media (max-width: 560px) { .cd-acts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-right: -26px; } .cd { gap: 12px; } .cd-thumb { width: 92px; } }
+/* detalle del crudo: Descargar en la misma fila que «Todos los reels»; acciones de cada edición en una fila pareja */
+.rd-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rd-acts .btn { align-self: auto; }
+.ed-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.ed-acts .btn { width: 100%; padding: 0 8px; }
+.ap-ed .ver-cel { align-self: stretch; }
+.cm-ed-h b, .ap-ed-h b { font-size: 13px; white-space: nowrap; }
+@media (max-width: 560px) { .cd-top { grid-column: 1 / -1; } .cd-thumb { grid-column: 1; } }

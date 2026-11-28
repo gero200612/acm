@@ -48,6 +48,7 @@ const ICON = {
   heart: 'M12 20s-7-4.4-9.2-8.6A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5.4C19 15.6 12 20 12 20z',
   chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z',
   share: 'M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
 };
 const icon = (k, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[k]}"/></svg>`;
@@ -148,6 +149,7 @@ async function render() {
     else if (r.view === 'lab') await loadLab(r.tab);
     else if (r.view === 'users') state.users = await api('/api/users');
     else state.overview = await api('/api/overview');
+    if (r.view === 'project') aplicarNombres();
   } catch (e) { if (e.message !== 'Sin sesión') { fail(e); location.hash = ''; } return; }
   const head = r.view === 'users' ? `<div><h1 class="page-title">Usuarios</h1><p class="lead">${isGeneral() ? 'Quién entra a ACM y qué puede hacer.' : 'El equipo de contenido de tu dirigente: los editores dicen qué reel va y cuál no; las sombras solo suben crudos.'}</p></div><button class="btn primary" data-act="user-new">${icon('plus')} ${isGeneral() ? 'Nuevo usuario' : 'Sumar al equipo'}</button>` : r.view === 'lab' ? `<div><h1 class="page-title">Laboratorio</h1><p class="lead">Lo que hizo ACM paso a paso, el banco de pruebas y el control técnico de los reels.</p></div>` : r.view === 'project' ? projectHead(state.project) : `<div><h1 class="page-title">Inicio</h1><p class="lead">Todas las campañas, sus cuentas y lo que sale publicado.</p></div><button class="btn primary" data-act="new-project">${icon('plus')} Nuevo proyecto</button>`;
   const body = r.view === 'users' ? usersView() : r.view === 'lab' ? labView(r.tab) : r.view === 'project' ? projectView(r.tab) : homeView();
@@ -516,7 +518,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.
 // «Para aprobar»: cada recorte con su contexto; cada versión se decide sola (aprobar o rechazar) y nada se aprueba sin elegirlo.
 // Una versión rechazada lleva su comentario y, si el editor tilda la casilla, se rehace con esos cambios.
 const durTxt = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
-function clipTitle(c) { const r = c.reels.find((x) => x.review === 'pendiente') || c.reels[0]; return r?.title || c.moment?.tema || 'Recorte'; }
+function clipTitle(c) { const r = c.reels.find((x) => x.review === 'pendiente') || c.reels[0]; return String(r?.title || '').replace(/ \/ Versión \d+$/, '') || c.moment?.tema || 'Recorte'; }
 function clipCtx(c) {
   const r = c.reels.find((x) => x.review === 'pendiente') || c.reels[0] || {}, pub = c.moment?.publico || r.publico;
   return [c.crudo ? `De «${esc(c.crudo)}»` : '', c.barrio ? esc(c.barrio) : '', pub ? `Para ${esc(pubName(pub))}` : '', r.duration ? durTxt(r.duration) : ''].filter(Boolean).join(' · ');
@@ -541,10 +543,10 @@ function aprobarView() {
   const version = (r, i) => `
       <article class="ap-ed" data-id="${r.id}">
         <video src="${esc(vsrc(r))}${r.cover ? '' : '#t=0.5'}" ${r.cover ? `poster="/media/${esc(r.cover)}" preload="none"` : 'preload="metadata"'} controls controlslist="nofullscreen" playsinline></video>
-        <button type="button" class="btn sm ver-cel" data-act="ver-cel" data-src="${esc(vsrc(r))}" data-cap="${esc(r.caption || '')}">${icon('phone', 15)} Ver como celular</button>
+        <button type="button" class="btn sm ver-cel" data-act="ver-cel" data-src="${esc(vsrc(r))}" data-cap="${esc(r.caption || '')}">${icon('phone', 15)} Ver en celular</button>
         ${tcBlock(r)}
         ${portadaBlock(r)}
-        <div class="ap-ed-h"><b>Versión ${i + 1}</b>${r.duration ? `<span class="small muted">${durTxt(r.duration)}</span>` : ''}</div>
+        <div class="ap-ed-h"><b>${esc(r.title || `Versión ${i + 1}`)}</b>${r.duration ? `<span class="small muted">${durTxt(r.duration)}</span>` : ''}</div>
         ${r.redo_pedido ? `<p class="ap-redone">${icon('refresh', 14)} Rehecha: pediste «${esc(r.redo_pedido)}»${r.redo_detail ? `<span>${esc(r.redo_detail)}</span>` : ''}</p>` : ''}
         <label class="field ap-txt">Texto de la publicación<textarea class="input ap-cap-in" rows="3" maxlength="2200" data-orig="${esc(r.caption || '')}">${esc(r.caption || '')}</textarea></label>
         <label class="field ap-txt">Hashtags<input class="input ap-tags-in" maxlength="300" value="${esc(r.hashtags || '')}" data-orig="${esc(r.hashtags || '')}"></label>
@@ -841,11 +843,30 @@ function crudoTree(c) {
   for (const m of moments) m.eds.sort((a, b) => a.id - b.id);
   return { moments, otras: otras.sort((a, b) => a.id - b.id), total: E.length };
 }
+// Nombre de cada edición, calculado al mostrar: «Crudo N / Momento N / Versión N» (N del crudo = su número en el proyecto; momento = orden dentro del crudo; versión = orden dentro del momento)
+function nombresEd() {
+  const out = new Map(), crudos = state.reels.filter((x) => x.kind === 'crudo').sort((a, b) => a.id - b.id);
+  crudos.forEach((c, ci) => {
+    const n = Number(/^Crudo (\d+)$/.exec(c.title || '')?.[1] || 0) || ci + 1, T = crudoTree(c);
+    T.moments.forEach((m, mi) => m.eds.forEach((e, vi) => out.set(e.id, `Crudo ${n} / Momento ${mi + 1} / Versión ${vi + 1}`)));
+  });
+  return out;
+}
+// pone esos nombres en todo lo que se muestra (reels, publicaciones, «Para aprobar», embudo)
+function aplicarNombres() {
+  if (!state.reels) return;
+  const N = nombresEd(); if (!N.size) return;
+  for (const r of state.reels) if (N.has(r.id)) r.title = N.get(r.id);
+  for (const x of state.posts || []) if (N.has(x.reel_id)) x.reel_title = N.get(x.reel_id);
+  const walk = (o, d = 0) => { if (!o || typeof o !== 'object' || d > 6) return; if (Array.isArray(o)) { o.forEach((v) => walk(v, d + 1)); return; }
+    if (typeof o.id === 'number' && N.has(o.id) && typeof o.title === 'string') o.title = N.get(o.id); for (const k in o) walk(o[k], d + 1); };
+  walk(state.review); walk(state.perf?.pipeline);
+}
 const REV = { pendiente: ['s-pendiente', 'Pendiente'], aprobado: ['s-aprobado', 'Aprobada'], rechazado: ['s-error', 'Rechazada'] };
 const revChip = (r) => { const [c, t] = REV[r.review] || ['nodot', 'Sin revisar']; return `<span class="chip ${c}">${t}</span>`; };
 const nTxt = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 function crudoCard(r) {
-  const T = crudoTree(r), st = r.status === 'error' ? 's-error' : 'nodot', fecha = cuando(new Date(String(r.created_at || '').replace(' ', 'T') + 'Z'));
+  const gen = state.me?.role === 'general', T = crudoTree(r), st = r.status === 'error' ? 's-error' : 'nodot', fecha = cuando(new Date(String(r.created_at || '').replace(' ', 'T') + 'Z'));
   const href = `#/p/${state.project.id}/reel/${r.id}`, ok = state.reels.filter((x) => x.source_id === r.id && x.review === 'aprobado').length;
   return `<article class="cd ${selOn() && state.sel.has(r.id) ? 'sel' : ''}" data-id="${r.id}">
     <a class="cd-thumb" href="${href}">${r.archived_at ? '<span class="cd-gone">Video borrado</span>' : coverOf(r)}<span class="cd-tag">Crudo</span></a>
@@ -854,8 +875,8 @@ function crudoCard(r) {
       <div class="cd-meta">${r.etiqueta ? `<span class="chip nodot">${icon('home', 12)} ${esc(r.etiqueta)}</span>` : ''}<span class="small muted">Subido ${esc(fecha)}</span></div>
       <div class="cd-meta"><span class="small"><b>${nTxt(T.moments.length, 'momento', 'momentos')}</b> · <b>${nTxt(T.total, 'edición', 'ediciones')}</b>${ok ? ` · ${nTxt(ok, 'aprobada', 'aprobadas')}` : ''}</span></div>
       ${T.total ? `<div class="cd-eds">${T.moments.flatMap((m) => m.eds).concat(T.otras).slice(0, 9).map((e) => `<a class="cd-ed rv-${e.review}" href="#/p/${state.project.id}/reel/${e.id}" title="${esc(e.title)}">${coverOf(e)}</a>`).join('')}${T.total > 9 ? `<span class="small muted">+${T.total - 9}</span>` : ''}</div>` : ''}
-      <div class="row" style="gap:6px"><a class="btn sm" href="${href}">Ver momentos${T.total ? ' y ediciones' : ''}</a><a class="btn sm ghost" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a></div>${state.me?.role === 'general' ? `<div class="row cd-admin" style="gap:6px;margin-top:6px;align-items:center"><span class="small muted">Solo administradores:</span><button class="btn sm ghost" data-act="crudo-editar" data-id="${r.id}" title="Si el editor estaba apagado cuando se subió, si quedó trabado o para editarlo de nuevo">Mandar al editor</button><button class="btn sm ghost danger" data-act="crudo-borrar-versiones" data-id="${r.id}" title="Borra todas las ediciones de este crudo para rehacerlas de cero">Borrar versiones</button></div>` : ''}
     </div>
+    <div class="cd-acts" style="--n:${gen ? 4 : 2}"><a class="btn sm" href="${href}">Ver momentos${T.total ? ' y ediciones' : ''}</a><a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a>${gen ? `<button class="btn sm" data-act="crudo-editar" data-id="${r.id}" title="Si el editor estaba apagado cuando se subió, si quedó trabado o para editarlo de nuevo">Mandar al editor</button><button class="btn sm danger" data-act="crudo-borrar-versiones" data-id="${r.id}" title="Borra todas las ediciones de este crudo para rehacerlas de cero">Borrar versiones</button>` : ''}</div>
     <div class="cd-top"><span class="chip ${st} ${edActivo(r) ? 'ed-live' : ''}" data-st="${r.id}" ${r.status_detail ? `title="${esc(r.status_detail)}"` : ''}>${esc(CRUDO_ESTADO[r.status] || 'En el editor')}${edActivo(r) && r.status_detail ? ` · ${esc(r.status_detail)}` : ''}</span></div>${selMark(r)}</article>`;
 }
 // Seleccionar varios: en ese modo cada tarjeta tiene una casilla (y toda la tarjeta marca/desmarca) en vez del tacho.
@@ -1462,7 +1483,7 @@ function reelDetailView() {
     </tr>`).join('');
   return `<div class="rd">
     <aside class="card rd-side">
-      <a class="btn sm rd-back" href="#/p/${p.id}/reels">${icon('left', 16)} Todos los reels</a>${r.archived_at ? '' : `<a class="btn sm ghost" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a>`}
+      <div class="rd-acts"><a class="btn sm rd-back" href="#/p/${p.id}/reels">${icon('left', 16)} Todos los reels</a>${r.archived_at ? '' : `<a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">${icon('up', 15)} Descargar</a>`}</div>
       ${r.archived_at ? `<div class="gone tall">Video borrado del almacenamiento<span>Quedan el texto y las publicaciones. Para volver a usarlo, subilo de nuevo.</span></div>` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" controls playsinline></video>`}
       <h2 class="h2">${esc(r.title)}</h2>
       <p class="small muted">${reelState(r)[1]} · ${mb(r.size)} · subido el ${fmtDate(r.created_at)}</p>
@@ -1497,10 +1518,10 @@ function reelForm(r) {
 }
 function crudoInfo(r) {
   const T = crudoTree(r), pid = state.project.id;
-  const ed = (e, i) => `<div class="cm-ed">
+  const ed = (e) => `<div class="cm-ed">
       <video src="${esc(vsrc(e))}${e.cover ? '' : '#t=0.5'}" ${e.cover ? `poster="/media/${esc(e.cover)}" preload="none"` : 'preload="metadata"'} controls controlslist="nofullscreen" playsinline></video>
-      <button type="button" class="btn sm ver-cel" data-act="ver-cel" data-src="${esc(vsrc(e))}" data-cap="${esc(e.caption || '')}">${icon('phone', 15)} Ver como celular</button>
-      <span class="cm-ed-h"><b>Edición ${i + 1}</b>${revChip(e)}</span><span class="small muted">${esc(e.title)}${e.duration ? ` · ${durTxt(e.duration)}` : ''}</span><a class="cm-go small" href="#/p/${pid}/reel/${e.id}">Ver detalle</a></div>`;
+      <span class="cm-ed-h"><b>${esc(e.title)}</b>${revChip(e)}</span>${e.duration ? `<span class="small muted">${durTxt(e.duration)}</span>` : ''}
+      <div class="ed-acts"><button type="button" class="btn sm ver-cel" data-act="ver-cel" data-src="${esc(vsrc(e))}" data-cap="${esc(e.caption || '')}">${icon('phone', 15)} Ver en celular</button><a class="btn sm" href="#/p/${pid}/reel/${e.id}">Abrir reel ${icon('right', 15)}</a></div></div>`;
   const block = (head, sub, eds) => `<section class="card cm"><div class="cm-h">${head}${sub ? `<p class="small muted">${sub}</p>` : ''}</div><div class="cm-eds">${eds.map(ed).join('')}</div></section>`;
   const q = r.buscar ? `<p class="small"><b>Qué buscamos:</b> ${esc(r.buscar)}</p>` : '';
   // arriba: en qué va y lo que el equipo escribió al subirlo (el título y el video ya están a la izquierda)
@@ -2453,7 +2474,7 @@ async function edTerminaron(fin, pid) {
   try {
     const [p, R] = await Promise.all([api(`/api/projects/${pid}`), api(`/api/projects/${pid}/reels`)]);
     if (state.project?.id !== pid) return;
-    state.project = p; state.reels = R;
+    state.project = p; state.reels = R; aplicarNombres();
   } catch {}
   for (const x of fin) {
     const nom = `«${x.title}»`;
@@ -2640,15 +2661,22 @@ document.addEventListener('click', async (e) => {
         const d = document.createElement('dialog'); d.className = 'cel-dlg';
         // encima, lo que pone la app de reels (genérico, sin marca de ninguna red): botones a la derecha y cuenta + texto abajo, para ver qué tapa
         const P = state.project || {}, cuenta = String(P.name || 'cuenta').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-        const btn = (i, n) => `<span class="cel-b">${icon(i, 30)}${n ? `<small>${n}</small>` : ''}</span>`;
+        const btn = (i, n) => `<span class="cel-b">${icon(i, 28)}<small>${n || '&nbsp;'}</small></span>`;
         d.innerHTML = `<button class="icon-btn cel-close" data-close aria-label="Cerrar">${icon('x')}</button><div class="cel-frame"><div class="cel-scr">
-          <video src="${esc(el.dataset.src)}" autoplay loop playsinline></video>
-          <div class="cel-ui" aria-hidden="true">
-            <div class="cel-side">${btn('heart', '1.284')}${btn('chat', '96')}${btn('send', '')}${btn('dots', '')}<span class="cel-disc">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : ''}</span></div>
-            <div class="cel-foot"><div class="cel-acc"><span class="cel-av">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : esc((P.name || '?').slice(0, 1))}</span><b>${esc(cuenta)}</b><span class="cel-follow">Seguir</span></div>
-              <p class="cel-cap">${esc(el.dataset.cap || '')}</p><span class="cel-mus">${icon('music', 13)} Audio original</span></div>
+          <div class="cel-vid">
+            <video src="${esc(el.dataset.src)}" autoplay loop playsinline></video>
+            <div class="cel-ui" aria-hidden="true">
+              <div class="cel-top"><div class="cel-sb"><b>9:41</b><i class="cel-isl"></i><span class="ph-sig"><i></i><i></i><i></i><b></b></span></div>
+                <div class="cel-hd"><b>Reels</b>${icon('camera', 26)}</div></div>
+              <div class="cel-side">${btn('heart', '1.284')}${btn('chat', '96')}${btn('send', '')}${btn('dots', '')}<span class="cel-disc">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : ''}</span></div>
+              <div class="cel-foot"><div class="cel-acc"><span class="cel-av">${P.photo ? `<img src="/media/${esc(P.photo)}" alt="">` : esc((P.name || '?').slice(0, 1))}</span><b>${esc(cuenta)}</b><span class="cel-follow">Seguir</span></div>
+                <p class="cel-cap">${esc(el.dataset.cap || '')}</p><span class="cel-mus">${icon('music', 13)} Audio original</span></div>
+              <div class="cel-prog"><i></i></div>
+            </div>
+            <button type="button" class="cel-play" aria-label="Pausa"></button>
           </div>
-          <button type="button" class="cel-play" aria-label="Pausa"></button></div></div>`;
+          <div class="cel-nav" aria-hidden="true">${icon('home', 24)}${icon('play', 24)}${icon('send', 24)}${icon('search', 24)}${icon('users', 24)}</div></div></div>`;
+        const pg = d.querySelector('.cel-prog i'); d.querySelector('video').addEventListener('timeupdate', (e) => { const t = e.target; if (t.duration) pg.style.width = `${(t.currentTime / t.duration) * 100}%`; });
         const v = d.querySelector('video'); d.querySelector('.cel-play').addEventListener('click', () => (v.paused ? v.play() : v.pause()));
         document.body.append(d); d.addEventListener('close', () => d.remove());
         d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
