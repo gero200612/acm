@@ -12,12 +12,12 @@ comentarios y 👍/👎 tenía agujeros. Repos: `acm` (ACM + editor, rama main) 
 
 ## ACM
 
-- [ ] 5. El rehacer manda al editor los comentarios por segundo de la versión; rechazar con comentarios en la línea de tiempo no exige escribir otra vez el motivo.
-- [ ] 6. Un rehacer que quedó «rehaciendo» más de 30 min muestra Reintentar.
-- [ ] 7. Cambiar una decisión (aprobar → retirar, o al revés) deshace lo aprendido antes en vez de sumar dos veces.
-- [ ] 8. Rechazar castiga solo lo que nombra el comentario (subtítulos, música, ritmo…); si no nombra nada, castiga todo a medias.
-- [ ] 9. Aprendizaje más prudente: más pruebas mínimas y ganadora por cota inferior (Wilson), no por tasa cruda.
-- [ ] 10. Al editor le llegan rechazos Y comentarios por segundo (antes 12 rechazos tapaban todos los comentarios).
-- [ ] 11. El dirigente vota la portada (👍/👎) desde su link.
-- [ ] 12. El usuario editor puede borrar comentarios.
-- [ ] 13. En modo automático, 1 de cada 4 recortes igual va a una persona (para seguir aprendiendo).
+- [x] 5. El rehacer manda al editor los comentarios por segundo de la versión; rechazar con comentarios en la línea de tiempo no exige escribir otra vez el motivo.
+- [x] 6. Un rehacer que quedó «rehaciendo» más de 30 min muestra Reintentar.
+- [x] 7. Cambiar una decisión (aprobar → retirar, o al revés) deshace lo aprendido antes en vez de sumar dos veces.
+- [x] 8. Rechazar castiga solo lo que nombra el comentario (subtítulos, música, ritmo…); si no nombra nada, castiga todo a medias.
+- [x] 9. Aprendizaje más prudente: más pruebas mínimas y ganadora por cota inferior (Wilson), no por tasa cruda.
+- [x] 10. Al editor le llegan rechazos Y comentarios por segundo (antes 12 rechazos tapaban todos los comentarios).
+- [x] 11. El dirigente vota la portada (👍/👎) desde su link.
+- [x] 12. El usuario editor puede borrar comentarios.
+- [x] 13. En modo automático, 1 de cada 4 recortes igual va a una persona (para seguir aprendiendo).

@@ -31,7 +31,7 @@ const NET = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube', 
  * Las de gestión van bajo /api (con sesión); las públicas, bajo /s y /pub (sin sesión, con el token).
  */
 export function mountShare(app, d) {
-  const { get, all, run, reviewClip, sendMedia, db } = d;
+  const { get, all, run, reviewClip, sendMedia, db, votarPortada } = d;
   const tries = new Map(); // `${token}|${ip}` y `${token}|*` -> { n, until }
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   // los contadores vencidos se limpian solos
@@ -135,13 +135,13 @@ export function mountShare(app, d) {
     const l = await open(req, res); if (!l?.id) return;
     run("UPDATE share_links SET last_seen_at = datetime('now') WHERE id = ?", l.id);
     const p = get('SELECT id, name, role, org, color, photo, election_date, propaganda_until FROM projects WHERE id = ?', l.project_id);
-    const reels = all("SELECT id, caption, hashtags, file, preview, cover, duration, clip_id, moment, review, created_at FROM reels WHERE project_id = ? AND kind = 'listo' AND clip_id IS NOT NULL ORDER BY id", p.id);
+    const reels = all("SELECT id, caption, hashtags, file, preview, cover, duration, clip_id, moment, review, portada_voto, created_at FROM reels WHERE project_id = ? AND kind = 'listo' AND clip_id IS NOT NULL ORDER BY id", p.id);
     const clips = new Map();
     for (const r of reels) { if (!clips.has(r.clip_id)) clips.set(r.clip_id, []); clips.get(r.clip_id).push(r); }
     const notes = commentsOf(db, reels.map((r) => r.id));
     const pending = [...clips.entries()].filter(([, rs]) => rs.some((r) => r.review === 'pendiente')).map(([clip_id, rs]) => ({
       clip_id, tema: parse(rs[0].moment)?.tema || '',
-      reels: rs.map((r) => ({ id: r.id, caption: r.caption, hashtags: r.hashtags, duration: r.duration, review: r.review, video: `/s/${l.token}/media/${r.preview && r.preview !== '-' ? r.preview : r.file}`, cover: r.cover ? `/s/${l.token}/media/${r.cover}` : '', comments: (notes[r.id] || []).map((c) => ({ id: c.id, at_s: c.at_s, text: c.text, author: c.author })) })),
+      reels: rs.map((r) => ({ id: r.id, caption: r.caption, hashtags: r.hashtags, duration: r.duration, review: r.review, video: `/s/${l.token}/media/${r.preview && r.preview !== '-' ? r.preview : r.file}`, cover: r.cover ? `/s/${l.token}/media/${r.cover}` : '', portada_voto: r.portada_voto || '', comments: (notes[r.id] || []).map((c) => ({ id: c.id, at_s: c.at_s, text: c.text, author: c.author })) })),
     }));
     const upcoming = l.calendar ? all(`SELECT p.id, p.scheduled_at, p.status, a.network, a.handle, a.connected_as, r.title
       FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
@@ -184,6 +184,20 @@ export function mountShare(app, d) {
     if (!get("SELECT 1 FROM reels WHERE clip_id = ? AND review = 'pendiente'", reel.clip_id)) return res.status(409).json({ error: 'Ese recorte ya se decidió.' });
     const out = addComment(db, reel, req.body || {}, String(req.body?.nombre || '').trim().slice(0, 60) || 'link compartido');
     res.status(out.status).json(out.body);
+  });
+
+  // 👍/👎 a la portada desde el link (cuenta como opinión del dirigente): solo con permiso de revisar y en un recorte que sigue pendiente.
+  app.post('/pub/share/:token/reels/:rid/portada', async (req, res) => {
+    const l = await open(req, res); if (!l?.id) return;
+    if (l.can !== 'revisar') return res.status(403).json({ error: 'Este link es solo para mirar.' });
+    const voto = req.body?.voto ?? null;
+    if (voto !== null && voto !== 'si' && voto !== 'no') return res.status(400).json({ error: "El voto es 'si', 'no' o null" });
+    const reel = get("SELECT * FROM reels WHERE id = ? AND project_id = ? AND kind = 'listo'", Number(req.params.rid), l.project_id);
+    if (!reel || !reel.clip_id || !reel.cover) return res.status(404).json({ error: 'No existe esa portada' });
+    if (!get("SELECT 1 FROM reels WHERE clip_id = ? AND review = 'pendiente'", reel.clip_id)) return res.status(409).json({ error: 'Ese recorte ya se decidió.' });
+    if (!votarPortada) return res.status(503).json({ error: 'No disponible' });
+    votarPortada(reel, voto);
+    res.json({ ok: true, voto: voto || '' });
   });
 
   // Los videos de un link: solo archivos de reels (o la foto) de SU proyecto.

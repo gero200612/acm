@@ -555,7 +555,7 @@ function aprobarView() {
         <label class="field ap-txt">Hashtags<input class="input ap-tags-in" maxlength="300" value="${esc(r.hashtags || '')}" data-orig="${esc(r.hashtags || '')}"></label>
         <div class="ap-dec" role="group" aria-label="Decisión sobre esta versión"><button type="button" class="ap-yes" data-act="ap-dec" data-v="aprobar">${icon('check', 16)} Aprobar</button><button type="button" class="ap-nope" data-act="ap-dec" data-v="rechazar">${icon('x', 16)} Rechazar</button></div>
         <div class="ap-no-box" hidden>
-          <label class="field">¿Qué cambiarías? <span class="small muted">(obligatorio)</span><textarea class="input ap-why" rows="2" maxlength="2000" placeholder="Por ejemplo: los subtítulos tapan la cara"></textarea></label>
+          <label class="field">¿Qué cambiarías? <span class="small muted">(escribilo acá o dejá comentarios en el segundo exacto del video)</span><textarea class="input ap-why" rows="2" maxlength="2000" placeholder="Por ejemplo: los subtítulos tapan la cara · en el 1:00, zoom a la cara · del 0:10 al 0:15, cortá"></textarea></label>
           <label class="ap-redo-chk"><input type="checkbox" class="ap-redo"> <span>Rehacer con estos cambios<span class="small muted">Si no la tildás, el comentario queda para aprender y esta versión no se vuelve a editar.</span></span></label>
         </div>
       </article>`;
@@ -568,7 +568,9 @@ function aprobarView() {
   </section>`; };
   const redoCard = (c) => `<section class="card ap-redo-card">${c.reels.filter((r) => r.redo === 'pedido' || r.redo === 'error').map((r) => `
     <div class="ap-prev-row">${coverOf(r)}<div><b>${esc(r.title || clipTitle(c))}</b><p class="small muted">${clipCtx(c)}</p><p class="small">Pediste: «${esc(r.redo_pedido)}»</p>
-      ${r.redo === 'error' ? `<p class="banner err small">No se pudo rehacer: ${esc(r.redo_detail)}</p><button class="btn sm" data-act="ap-retry" data-id="${r.id}">${icon('refresh', 14)} Reintentar</button>` : `<p class="small ap-wip"><span class="spin"></span> El editor la está rehaciendo con tus cambios; cuando esté, vuelve acá.</p>`}</div></div>`).join('')}</section>`;
+      ${r.redo === 'error' ? `<p class="banner err small">No se pudo rehacer: ${esc(r.redo_detail)}</p><button class="btn sm" data-act="ap-retry" data-id="${r.id}">${icon('refresh', 14)} Reintentar</button>`
+        : r.redo_trabado ? `<p class="banner warn small">Hace más de media hora que la pedimos y no llegó: el editor pudo estar apagado.</p><button class="btn sm" data-act="ap-retry" data-id="${r.id}">${icon('refresh', 14)} Pedirla de nuevo</button>`
+        : `<p class="small ap-wip"><span class="spin"></span> El editor la está rehaciendo con tus cambios; cuando esté, vuelve acá.</p>`}</div></div>`).join('')}</section>`;
   const recCard = (c) => { const ok = c.reels.filter((r) => r.review === 'aprobado'), r = ok[0] || c.reels[0];
     return `<div class="ap-prev-row ap-recent" data-clip="${esc(c.clip_id)}">${coverOf(r)}<div class="grow"><b>${esc(r.title || clipTitle(c))}</b><p class="small muted">${clipCtx(c)} · ${ok.length} ${ok.length === 1 ? 'aprobada' : 'aprobadas'}</p>
       <details class="ap-undo"><summary>Retirar</summary><textarea class="input ap-why" rows="2" maxlength="2000" placeholder="Motivo del retiro"></textarea>
@@ -2760,8 +2762,10 @@ document.addEventListener('click', async (e) => {
         apSync(el.closest('.ap-clip')); break; }
       case 'ap-confirm': {
         const box = el.closest('.ap-clip'), clip = box.dataset.clip, eds = $$('.ap-ed', box);
-        const falta = eds.find((e) => e.dataset.dec === 'rechazar' && !$('.ap-why', e).value.trim());
-        if (falta) { toast('Indicá qué cambiarías en la versión rechazada', true); $('.ap-why', falta).focus(); break; }
+        // rechazar sin escribir vale si la versión tiene comentarios en la línea de tiempo (son el motivo)
+        const conMarcas = (e) => ((tcReel(Number(e.dataset.id)) || {}).comments || []).length > 0;
+        const falta = eds.find((e) => e.dataset.dec === 'rechazar' && !$('.ap-why', e).value.trim() && !conMarcas(e));
+        if (falta) { toast('Indicá qué cambiarías: escribilo o dejá un comentario en el segundo exacto del video', true); $('.ap-why', falta).focus(); break; }
         el.disabled = true;
         try {
           // primero el texto corregido de las que van

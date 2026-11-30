@@ -211,7 +211,7 @@ function cases(video, sim) {
       const d = new DatabaseSync(':memory:');
       d.exec("CREATE TABLE learnings (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, variable TEXT NOT NULL, value TEXT NOT NULL, network TEXT, wins REAL, trials REAL, origin TEXT DEFAULT 'comparacion', publico TEXT DEFAULT '')");
       const L = (variable, value, wins, publico) => d.prepare("INSERT INTO learnings (project_id, variable, value, wins, trials, origin, publico) VALUES (1, ?, ?, ?, 1, 'comparacion', ?)").run(variable, value, wins, publico);
-      for (let i = 0; i < 5; i++) { L('ritmo', 'rapido', 1, 'jovenes'); L('ritmo', 'lento', 1, 'mayores'); }
+      for (let i = 0; i < 12; i++) { L('ritmo', 'rapido', 1, 'jovenes'); L('ritmo', 'lento', 1, 'mayores'); }
       eq([winningVariables(d, 1, { publico: 'jovenes' }).ritmo, winningVariables(d, 1, { publico: 'mayores' }).ritmo], ['rapido', 'lento'], 'cada uno lo suyo');
       eq(winningVariables(d, 1, { publico: 'adultos' }), {}, 'un público sin datos');
       const v = new DatabaseSync(':memory:'); v.exec('CREATE TABLE learnings (id INTEGER PRIMARY KEY, project_id INTEGER, variable TEXT, value TEXT, network TEXT, wins REAL, trials REAL, origin TEXT)');
@@ -225,31 +225,35 @@ function cases(video, sim) {
       eq(recipeVars({ ritmo: 'normal' }).karaoke, undefined, 'sin el campo no se inventa');
       const f = memFixture(); const d = f.d;
       const L = (variable, value, wins, trials = 1) => d.prepare("INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin) VALUES (1, ?, ?, NULL, ?, ?, 'comparacion')").run(variable, value, wins, trials);
-      for (let i = 0; i < 5; i++) { L('transicion', 'destello', i < 4 ? 1 : 0); L('transicion', 'seco', 0); L('karaoke', 'sin', 1); L('karaoke', 'con', i < 1 ? 1 : 0); }
+      for (let i = 0; i < 12; i++) { L('transicion', 'destello', i < 10 ? 1 : 0); L('transicion', 'seco', 0); L('karaoke', 'sin', 1); L('karaoke', 'con', i < 1 ? 1 : 0); }
       const w = winningVariables(d, 1);
       eq([w.transicion, w.karaoke], ['destello', 'sin'], 'ganadoras con transición y karaoke');
-      for (let i = 0; i < 4; i++) L('transicion', 'glitch', 1);
-      eq(winningVariables(d, 1).transicion, 'destello', 'glitch con 4 intentos no entra');
+      for (let i = 0; i < 11; i++) L('transicion', 'glitch', 1);
+      eq(winningVariables(d, 1).transicion, 'destello', 'glitch con 11 intentos no entra');
     }],
-    ['Memoria', 'Un 👎 de Gero cuenta 3×; winningVariables no devuelve nada con menos de 5 intentos, elige la mayor tasa y no mezcla proyectos', async () => {
+    ['Memoria', 'Una opinión de persona cuenta 3×; un estilo recién gana con 12 intentos ponderados, por cota inferior de Wilson y aprobado más de lo rechazado; no mezcla proyectos', async () => {
       const f = memFixture(); const d = f.d;
       const L = (p, variable, value, wins, trials, origin, network = null) => d.prepare('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin) VALUES (?, ?, ?, ?, ?, ?, ?)').run(p, variable, value, network, wins, trials, origin);
       eq(winningVariables(d, 1), {}, 'sin datos');
-      for (let i = 0; i < 4; i++) L(1, 'gancho', 'directo', 1, 1, 'comparacion');
-      eq(winningVariables(d, 1), {}, '4 intentos no alcanzan');
+      for (let i = 0; i < 11; i++) L(1, 'gancho', 'directo', 1, 1, 'comparacion');
+      eq(winningVariables(d, 1), {}, '11 intentos no alcanzan');
       L(1, 'gancho', 'directo', 1, 1, 'comparacion');
-      eq(winningVariables(d, 1), { gancho: 'directo' }, '5 intentos');
-      L(1, 'ritmo', 'lento', 0, 1, 'opinion_dueno');
-      eq(winningVariables(d, 1).ritmo, undefined, 'un 👎 solo son 3 intentos');
-      L(1, 'ritmo', 'lento', 0, 1, 'opinion_dueno');
-      eq(winningVariables(d, 1).ritmo, 'lento', 'dos 👎 son 6 intentos ponderados (único valor con intentos)');
-      for (let i = 0; i < 5; i++) L(1, 'ritmo', 'rapido', i < 4 ? 1 : 0, 1, 'comparacion');
-      eq(winningVariables(d, 1).ritmo, 'rapido', 'gana la mayor tasa (4/5 contra 0/6)');
+      eq(winningVariables(d, 1), { gancho: 'directo' }, '12 intentos');
+      for (let i = 0; i < 4; i++) L(1, 'ritmo', 'lento', 0, 1, 'opinion_dueno');
+      eq(winningVariables(d, 1).ritmo, undefined, 'cuatro 👎 (12 ponderados) no hacen ganar a un valor que solo se rechazó');
+      for (let i = 0; i < 3; i++) L(1, 'ritmo', 'normal', 1, 1, 'opinion_dueno');
+      eq(winningVariables(d, 1).ritmo, undefined, 'tres aprobaciones (9) no alcanzan');
+      L(1, 'ritmo', 'normal', 1, 1, 'opinion_dueno');
+      eq(winningVariables(d, 1).ritmo, 'normal', 'cuatro aprobaciones (12 ponderados) sí');
+      for (let i = 0; i < 12; i++) L(1, 'ritmo', 'rapido', i < 11 ? 1 : 0, 1, 'comparacion');
+      eq(winningVariables(d, 1).ritmo, 'normal', '11 de 12 no le gana a 12 de 12');
+      for (let i = 0; i < 40; i++) L(1, 'ritmo', 'rapido', 1, 1, 'comparacion');
+      eq(winningVariables(d, 1).ritmo, 'rapido', 'con la misma tasa casi perfecta, más datos ganan (51 de 52 contra 12 de 12): cota inferior de Wilson');
       for (let i = 0; i < 6; i++) L(1, 'horario', '20:00', i < 5 ? 1 : 0, 1, 'comparacion', 'instagram');
       for (let i = 0; i < 5; i++) L(1, 'horario', '09:00', 0, 1, 'comparacion', 'instagram');
       L(1, 'horario', '12:00', 1, 1, 'comparacion', 'tiktok');
-      eq(winningVariables(d, 1).horario, { instagram: '20:00' }, 'horario por red (tiktok sin intentos suficientes)');
-      for (let i = 0; i < 5; i++) L(2, 'largo', 'corto', 1, 1, 'comparacion');
+      eq(winningVariables(d, 1).horario, { instagram: '20:00' }, 'horario por red con 5 intentos (tiktok sin intentos suficientes)');
+      for (let i = 0; i < 12; i++) L(2, 'largo', 'corto', 1, 1, 'comparacion');
       eq([winningVariables(d, 1).largo, winningVariables(d, 2)], [undefined, { largo: 'corto' }], 'cada proyecto ve solo lo suyo');
       // el planificador recibe el horario aprendido desde las variables ganadoras
       const db = new DatabaseSync(':memory:'); db.exec(`CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT, demo INTEGER DEFAULT 0, kind TEXT DEFAULT 'club');

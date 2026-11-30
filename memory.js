@@ -4,7 +4,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { score, weightsOf } from './metrics.js';
 
 export const MIN_DATA_HOURS = 48;   // cada hermana necesita al menos 48 h desde que se publicó
-export const MIN_TRIALS = 5;        // una variable gana con 5 intentos (ponderados) o más
+export const MIN_TRIALS = 5;        // un horario gana con 5 intentos o más (sale de métricas: pesa 1)
+export const MIN_TRIALS_ESTILO = 12; // un estilo (gancho, subtítulos…) recién gana con 12 intentos ponderados: 4 opiniones de persona, o 12 comparaciones
+export const Z_WILSON = 1;          // cota inferior de Wilson (z = 1): con pocos datos, una tasa alta no alcanza para ganarle a una medida con muchos
 export const OWNER_WEIGHT = 3;      // la opinión del dueño pesa 3×
 // de la portada: se aprenden con el 👍/👎 a la portada (no con aprobar o rechazar el video), por eso no están en VARIABLES
 export const PORTADA_VARS = ['portada_luz', 'portada_plano', 'portada_lado'];
@@ -31,12 +33,37 @@ export function recipeVars(recipe) {
   return out;
 }
 
+// Qué variables de la receta nombra un comentario de rechazo: se castiga solo eso. Sin nombrar ninguna, todas a medias (0,5 intentos);
+// un comentario que solo pide algo puntual («0:12 zoom a la cara», «cortá del 10 al 15») no castiga el estilo.
+const NOMBRA = {
+  subtitulos: /subt[ií]tul|\bletras?\b|texto en pantalla|leyenda|se lee/i,
+  musica: /m[uú]sica|canci[oó]n|tema de fondo|audio de fondo/i,
+  ritmo: /ritmo|\blent[oa]\b|r[aá]pid|din[aá]mic|aburr|pausas?\b/i,
+  largo: /muy larg|muy cort|m[aá]s cort|m[aá]s larg|es larg|\blargo\b|eterno|acort|alarg|dura (mucho|poco)/i,
+  gancho: /gancho|arranque|arranca|empieza|comienzo|principio|blanco y negro|\bb\s*\/\s*n\b|cartel de arriba/i,
+  transicion: /transici|efecto|flash|destello|glitch|barrido/i,
+  karaoke: /karaoke|palabra por palabra|se pinta/i,
+};
+const SOLO_PUNTUAL = /zoom|acerc|primer plano|cartel|que diga|cort[aá]\w*\s+(esa|esta|la|el|del?)|sac[aá]\w*\s+(esa|esta|la|el|del?)|\b\d{1,2}:\d{2}\b|minuto|segundo/i;
+export function pesosDeRechazo(texto, vars) {
+  const t = String(texto || '');
+  const nombradas = Object.keys(vars).filter((k) => NOMBRA[k]?.test(t));
+  if (nombradas.length) return Object.fromEntries(Object.keys(vars).map((k) => [k, nombradas.includes(k) ? 1 : 0]));
+  if (SOLO_PUNTUAL.test(t)) return Object.fromEntries(Object.keys(vars).map((k) => [k, 0]));
+  return Object.fromEntries(Object.keys(vars).map((k) => [k, 0.5]));
+}
 // La opinión del dueño (Gero) y la del dirigente (desde un link compartido) pesan igual: los dos deciden qué sale.
 const weightOf = (origin) => (origin === 'opinion_dueno' || origin === 'opinion_dirigente' ? OWNER_WEIGHT : 1);
 
 // Ganadora = variable (o, por red, horario) con trials >= 5 y la mayor tasa de victorias. Las opiniones del dueño pesan 3×.
 // ¿la tabla tiene la columna? (las bases viejas y las de prueba pueden no tenerla)
 const tieneCol = (db, t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
+
+export function wilson(p, n, z = Z_WILSON) {
+  if (!(n > 0)) return 0;
+  const z2 = z * z;
+  return (p + z2 / (2 * n) - z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+}
 
 // Las variables ganadoras del proyecto; con `publico`, solo lo aprendido de las ediciones de ese público.
 export function winningVariables(db, projectId, { publico } = {}) {
@@ -52,19 +79,23 @@ export function winningVariables(db, projectId, { publico } = {}) {
     const t = m.get(r.value) || m.set(r.value, { w: 0, n: 0 }).get(r.value);
     const f = weightOf(r.origin); t.w += (Number(r.wins) || 0) * f; t.n += (Number(r.trials) || 0) * f;
   }
-  const best = (m) => {
+  // Ganadora: el valor con mayor cota inferior de Wilson (no la tasa cruda: 3 de 3 no le gana a 40 de 50), con el mínimo de intentos y
+  // aprobado más de lo que se rechazó (un valor que solo juntó 👎 nunca «gana» por ser el único con datos).
+  const best = (m, min) => {
     let top = null;
     for (const [value, t] of m) {
-      if (t.n < MIN_TRIALS) continue;
-      const rate = t.w / t.n;
-      if (!top || rate > top.rate || (rate === top.rate && t.n > top.n)) top = { value, rate, n: t.n };
+      if (t.n < min) continue;
+      const rate = Math.max(0, Math.min(1, t.w / t.n));
+      if (rate < 0.5) continue;
+      const lb = wilson(rate, t.n);
+      if (!top || lb > top.lb || (lb === top.lb && t.n > top.n)) top = { value, lb, n: t.n };
     }
     return top?.value;
   };
   const out = {};
-  for (const v of [...VARIABLES, ...PORTADA_VARS]) { const x = tally.has(v) && best(tally.get(v)); if (x) out[v] = x; }
+  for (const v of [...VARIABLES, ...PORTADA_VARS]) { const x = tally.has(v) && best(tally.get(v), MIN_TRIALS_ESTILO); if (x) out[v] = x; }
   const horario = {};
-  for (const [k, m] of tally) if (k.startsWith('horario|') && k.length > 8) { const x = best(m); if (x && /^\d{2}:\d{2}$/.test(x)) horario[k.slice(8)] = x; }
+  for (const [k, m] of tally) if (k.startsWith('horario|') && k.length > 8) { const x = best(m, MIN_TRIALS); if (x && /^\d{2}:\d{2}$/.test(x)) horario[k.slice(8)] = x; }
   if (Object.keys(horario).length) out.horario = horario;
   return out;
 }

@@ -282,6 +282,7 @@ dialog .df { display: flex; justify-content: flex-end; gap: 10px; padding: 0 22p
 .banner { padding: 11px 14px; border-radius: 10px; font-size: 14px; margin: 0 0 18px; }
 .banner.ok { background: #d6f8e8; color: #00573a; }
 .banner.err { background: #fdecee; color: #8c1c29; border: 1px solid #f3b6bd; }
+.banner.warn { background: #fff4d6; color: #6b4a00; border: 1px solid #f1d58a; }
 .cp-cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: start; }
 .cp-steps { list-style: none; margin: 0; padding: 0; position: sticky; top: 0; }
 .cp-steps li { position: relative; padding-left: 44px; }

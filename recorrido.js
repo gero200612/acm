@@ -364,7 +364,7 @@ export function recorridoCases(sb) {
     [G('memoria'), 'GET /api/editor/aprendizajes sin token da 401 y con token trae solo lo del proyecto pedido (variables ganadoras e investigación)', async () => {
       const A = (await api('POST', '/api/projects', { name: 'Memoria A' })).j.id, B = (await api('POST', '/api/projects', { name: 'Memoria B' })).j.id;
       const W = (p, variable, value, wins, trials, origin = 'comparacion', network = null) => sb.box.write('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin) VALUES (?, ?, ?, ?, ?, ?, ?)', p, variable, value, network, wins, trials, origin);
-      for (let i = 0; i < 5; i++) { W(A, 'gancho', 'directo', 1, 1); W(B, 'gancho', 'pregunta', 1, 1); W(A, 'horario', '20:00', 1, 1, 'comparacion', 'instagram'); }
+      for (let i = 0; i < 12; i++) { W(A, 'gancho', 'directo', 1, 1); W(B, 'gancho', 'pregunta', 1, 1); if (i < 5) W(A, 'horario', '20:00', 1, 1, 'comparacion', 'instagram'); }
       sb.box.write("INSERT INTO knowledge (project_id, kind, title, text) VALUES (?, 'tema', 'Ficha de A', 'texto de A')", A);
       sb.box.write("INSERT INTO knowledge (project_id, kind, title, text) VALUES (?, 'tema', 'Ficha de B', 'texto de B')", B);
       eq((await sb.box.editorGet(`/api/editor/aprendizajes/${A}`, '')).status, 401, 'sin token');
@@ -423,10 +423,13 @@ export function recorridoCases(sb) {
     }],
     [G('aprobar'), 'Las opiniones quedan en learnings (origin opinion_dueno, una fila por variable) y el comentario en clip_reviews', async () => {
       const L = sb.box.sql("SELECT variable, value, network, wins, trials, origin FROM learnings WHERE project_id = ? ORDER BY id", c.ap);
-      eq(L.length, 20, 'tres ediciones × 5 variables al aprobar, más 5 del rechazo');
-      yes(L.every((x) => x.origin === 'opinion_dueno' && x.network === null && x.trials === 1), 'origen, red y pruebas');
-      eq(L.filter((x) => x.wins === 1).length, 15, 'aprobadas'); eq(L.filter((x) => x.wins === 0).length, 5, 'rechazada');
-      eq(L.filter((x) => x.variable === 'subtitulos' && x.wins === 0).map((x) => x.value), ['karaoke'], 'el rechazo es del karaoke');
+      // 15 de aprobar las 3; al retirar una, se deshacen sus 5 (filas en negativo) y el rechazo «Los subtítulos tapan la cara» castiga SOLO los subtítulos
+      eq(L.length, 21, 'tres ediciones × 5 variables al aprobar, 5 que deshacen la que se retiró y 1 del rechazo');
+      yes(L.every((x) => x.origin === 'opinion_dueno' && x.network === null), 'origen y red');
+      const neto = (variable, value) => L.filter((x) => x.variable === variable && x.value === value).reduce((a, x) => [a[0] + x.wins, a[1] + x.trials], [0, 0]);
+      eq(neto('subtitulos', 'karaoke'), [0, 1], 'el karaoke queda 0 de 1 (no 1 de 2: cambiar de opinión no suma dos veces)');
+      eq(neto('gancho', 'directo'), [2, 2], 'el gancho no se castiga: el comentario no lo nombra');
+      eq(neto('subtitulos', 'placa'), [1, 1], 'las otras siguen aprobadas');
       const rv = sb.box.sql('SELECT decision, rechazar_ids, comentario FROM clip_reviews WHERE project_id = ? ORDER BY id', c.ap);
       eq(rv.map((x) => x.decision), ['aprobar', 'rechazar'], 'decisiones'); eq(rv[1].comentario, 'Los subtítulos tapan la cara', 'comentario');
       await api('DELETE', `/api/projects/${c.ap}`); // que no queden publicaciones de este caso para el de borrar
@@ -921,10 +924,12 @@ export function recorridoCases(sb) {
     }],
     [G('editor'), 'Con revisión automática se acepta aprobado; rechazado queda rechazado', async () => {
       eq((await api('PUT', `/api/projects/${c.p}`, { review_mode: 'auto' })).status, 200, 'modo auto');
-      const mk = (review, edicion_id) => sb.box.editorApi('/api/editor/edicion', { crudo_id: c.crudo, clip_id: 'clip-r', review, edicion_id, file_url: `${sb.editor.base}/video.mp4` });
+      const mk = (review, edicion_id, clip_id = 'clip-r2') => sb.box.editorApi('/api/editor/edicion', { crudo_id: c.crudo, clip_id, review, edicion_id, file_url: `${sb.editor.base}/video.mp4` });
       eq((await mk('aprobado', "0a1b2c3d-0000-4000-8000-000000000601")).j?.review, 'aprobado', 'aprobado en auto');
       eq((await mk('rechazado', "0a1b2c3d-0000-4000-8000-000000000602")).j?.review, 'rechazado', 'rechazado');
       eq((await mk('pendiente', "0a1b2c3d-0000-4000-8000-000000000603")).j?.review, 'pendiente', 'pendiente');
+      // 1 de cada 4 recortes igual lo mira una persona (por el clip_id: «clip-r» cae en la muestra)
+      eq((await mk('aprobado', "0a1b2c3d-0000-4000-8000-000000000604", 'clip-r')).j?.review, 'pendiente', 'muestra para una persona en automático');
       await api('PUT', `/api/projects/${c.p}`, { review_mode: 'manual' });
     }],
     [G('editor'), 'SSRF: un file_url o cover_url de otro servidor da 400 y ACM no lo pide', async () => {
@@ -1112,6 +1117,43 @@ export function recorridoCases(sb) {
       await api('POST', '/api/clips/clip-tc/review', { decision: 'aprobar' });
       eq((await pub('POST', `/pub/share/${rev}/reels/${r2}/comments`, { at_s: 1, text: 'tarde' })).status, 409, 'ya decidido no se comenta desde el link');
       for (const x of [p, q]) eq((await api('DELETE', `/api/projects/${x}`)).j?.ok, true, 'borrar el proyecto de prueba');
+    }],
+    [G('comentarios'), 'Rechazar con solo comentarios en la línea de tiempo vale (son el motivo y castigan solo lo que nombran); el dirigente vota la portada desde el link; el usuario editor borra comentarios; un rehacer trabado ofrece reintentar', async () => {
+      const pub = (method, url, body) => als.exit(async () => { const r = await fetch(sb.box.base + url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch {} return { status: r.status, j }; });
+      const p = (await api('POST', '/api/projects', form({ name: 'Marcas', kind: 'politica' }), true)).j.id;
+      const receta = (s) => JSON.stringify({ variables: { gancho: 'mejor', subtitulos: s, musica: 'sin', ritmo: 'normal', portada_luz: 'calido', portada_plano: 'medio', portada_lado: 'izq' } });
+      const mk = (clip, s, extra = '') => sb.box.write(`INSERT INTO reels (project_id, title, file, cover, kind, clip_id, recipe, review, duration${extra ? ', redo, redo_pedido, redo_at' : ''}) VALUES (?, 'V', 'v.mp4', 'v.jpg', 'listo', ?, ?, 'pendiente', 20${extra ? `, ${extra}` : ''})`, p, clip, receta(s)).lastInsertRowid;
+      const a = mk('clip-mk', 'grande'), b = mk('clip-mk', 'placa');
+      eq((await api('POST', `/api/reels/${a}/comments`, { at_s: 3, text: 'los subtítulos tapan la cara' })).status, 200, 'comentario en un segundo');
+      eq((await api('POST', '/api/clips/clip-mk/review', { decisiones: [{ id: b, decision: 'rechazar', comentario: '' }] })).status, 400, 'sin comentario ni marcas no se rechaza');
+      const r = await api('POST', '/api/clips/clip-mk/review', { decisiones: [{ id: a, decision: 'rechazar', comentario: '' }, { id: b, decision: 'aprobar' }] });
+      eq(r.status, 200, 'con marcas en la línea de tiempo sí');
+      yes(/Ver comentarios: 0:03 los subtítulos tapan la cara/.test(sb.box.sql('SELECT review_note n FROM reels WHERE id = ?', a)[0].n), 'el motivo son los comentarios');
+      eq(sb.box.sql("SELECT variable, trials FROM learnings WHERE project_id = ? AND wins = 0 ORDER BY variable", p).map((x) => [x.variable, x.trials]), [['subtitulos', 1]], 'castiga solo los subtítulos');
+      // portada desde el link
+      const c2 = mk('clip-pv', 'minimo');
+      const rev = (await api('POST', `/api/projects/${p}/shares`, { can: 'revisar' })).j.path.split('/')[2];
+      const ver = (await api('POST', `/api/projects/${p}/shares`, { can: 'ver' })).j.path.split('/')[2];
+      eq((await pub('GET', `/pub/share/${rev}`)).j.pending.find((x) => x.clip_id === 'clip-pv').reels[0].portada_voto, '', 'el link trae el voto');
+      eq((await pub('POST', `/pub/share/${ver}/reels/${c2}/portada`, { voto: 'si' })).status, 403, 'solo mirar no vota');
+      eq((await pub('POST', `/pub/share/${rev}/reels/${c2}/portada`, { voto: 'quizas' })).status, 400, 'voto inválido');
+      eq((await pub('POST', `/pub/share/${rev}/reels/${c2}/portada`, { voto: 'si' })).status, 200, 'vota el dirigente');
+      eq(sb.box.sql("SELECT origin, wins, trials FROM learnings WHERE project_id = ? AND variable = 'portada_luz'", p), [{ origin: 'opinion_dirigente', wins: 1, trials: 1 }], 'cuenta como opinión del dirigente');
+      eq((await api('POST', `/api/reels/${c2}/portada`, { voto: 'no' })).status, 200, 'el equipo lo cambia');
+      eq(sb.box.sql("SELECT origin, wins, trials FROM learnings WHERE project_id = ? AND variable = 'portada_luz' ORDER BY origin", p), [{ origin: 'opinion_dirigente', wins: 0, trials: 0 }, { origin: 'opinion_dueno', wins: 0, trials: 1 }], 'deshace el del dirigente y suma el del equipo');
+      // rehacer trabado
+      const t = mk('clip-tr', 'grande', "'pedido', 'más corto', datetime('now', '-2 hours')");
+      sb.box.write("UPDATE reels SET review = 'rechazado' WHERE id = ?", t);
+      const g = (await api('GET', `/api/projects/${p}/review`)).j;
+      eq(g.rehaciendo.find((x) => x.clip_id === 'clip-tr').reels[0].redo_trabado, true, 'más de 30 min: trabado');
+      // el usuario editor del proyecto c.p borra un comentario de su proyecto
+      const e1 = sb.box.write("INSERT INTO reels (project_id, title, file, kind, clip_id, review, duration) VALUES (?, 'E', 'e.mp4', 'listo', 'clip-ed', 'pendiente', 20)", c.p).lastInsertRowid;
+      const cm = (await api('POST', `/api/reels/${e1}/comments`, { at_s: 1, text: 'borrame' })).j.id;
+      const cmOtro = (await api('POST', `/api/reels/${a}/comments`, { at_s: 1, text: 'no es tuyo' })).j.id;
+      const u = await sb.box.client('edi@x.com', 'clave-segura-1');
+      eq((await u('DELETE', `/api/reel-comments/${cmOtro}`)).status, 404, 'no borra comentarios de otro proyecto');
+      eq((await u('DELETE', `/api/reel-comments/${cm}`)).status, 200, 'borra los de su proyecto');
+      for (const x of [p]) eq((await api('DELETE', `/api/projects/${x}`)).j?.ok, true, 'borrar el proyecto de prueba');
     }],
     [G('comentarios'), 'Respuestas automáticas: la regla nace apagada; activa, responde por privado y en público solo al comentario con la palabra (sin importar tildes ni mayúsculas), una sola vez y nunca a la propia cuenta', async () => {
       const p = (await api('POST', '/api/projects', form({ name: 'Responder', kind: 'politica' }), true)).j.id;

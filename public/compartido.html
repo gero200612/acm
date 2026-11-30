@@ -25,6 +25,7 @@
     .clip.done { opacity: 0; transform: translateY(-8px) scale(.98); }
     .eds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
     .ed { display: grid; gap: 6px; }
+    .pv button[aria-pressed="true"] { border-color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--ink); }
     .ed video { width: 100%; aspect-ratio: 9 / 16; background: #111; border-radius: 10px; object-fit: cover; }
     .ed .cap { font-size: 13px; color: var(--muted); white-space: pre-line; max-height: 7.5em; overflow: auto; }
     textarea.input, input.input { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: #fff; }
@@ -107,8 +108,9 @@
           <div class="eds">${c.reels.map((r, i) => `<article class="ed"><video src="${esc(r.video)}" ${r.cover ? `poster="${esc(r.cover)}"` : ''} controls preload="metadata" playsinline></video>
             ${review || (r.comments || []).length ? `<div class="tc" data-rid="${r.id}">${tcInner(r)}</div>` : ''}
             <b>Versión ${i + 1}</b>${r.caption ? `<p class="cap">${esc(r.caption)}</p>` : ''}
+            ${review && r.cover ? `<p class="small pv" data-rid="${r.id}">¿La portada? <button type="button" class="btn sm" data-pv="si" aria-pressed="${r.portada_voto === 'si'}" title="Me gusta la portada">👍</button> <button type="button" class="btn sm" data-pv="no" aria-pressed="${r.portada_voto === 'no'}" title="No me gusta la portada">👎</button></p>` : ''}
             ${review ? `<label class="small"><input type="checkbox" data-rid="${r.id}"> No me gusta esta</label>` : ''}</article>`).join('')}</div>
-          ${review ? `<label class="small">Comentario <span class="muted">(obligatorio para pedir cambios)</span><textarea class="input note" rows="2" maxlength="2000" placeholder="Por ejemplo: el subtítulo tapa la cara"></textarea></label>
+          ${review ? `<label class="small">Comentario <span class="muted">(para pedir cambios: escribilo acá o dejalo en el segundo exacto del video)</span><textarea class="input note" rows="2" maxlength="2000" placeholder="Por ejemplo: el subtítulo tapa la cara"></textarea></label>
           <div class="row"><input class="input who" style="max-width:220px" maxlength="60" placeholder="Tu nombre" value="${esc(name)}" aria-label="Tu nombre">
             <span style="flex:1"></span><button class="btn" data-act="no">Pedir cambios</button><button class="btn primary" data-act="ok">Aprobar</button></div>` : ''}
         </section>`).join('');
@@ -120,6 +122,16 @@
       return `<div class="tc-bar" aria-hidden="true">${C.map((c) => `<i style="left:${Math.min(100, c.at_s / dur * 100).toFixed(1)}%" data-seek="${c.at_s}" title="${esc(mmss(c.at_s))} · ${esc(c.text)}"></i>`).join('')}</div>
         ${C.length ? `<ul class="tc-list">${C.map((c) => `<li><span class="tc-av">${esc(String(c.author && c.author !== 'equipo' ? c.author : 'Equipo').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span><span class="tc-c"><button type="button" class="tc-t" data-seek="${c.at_s}">${mmss(c.at_s)}</button>${esc(c.text)}${c.author && c.author !== 'equipo' ? ` <em class="muted">— ${esc(c.author)}</em>` : ''}</span></li>`).join('')}</ul>` : ''}
         ${data.can === 'revisar' ? `<div class="tc-add"><input class="input tc-in" maxlength="600" placeholder="Comentar en 0:00" aria-label="Comentario en el segundo actual del video"><button type="button" class="btn sm" data-tc="add">Comentar</button></div>` : ''}`;
+    }
+    async function votarPortada(b) {
+      const box = b.closest('.pv'), rid = Number(box.dataset.rid), r = findReel(rid);
+      const voto = r?.portada_voto === b.dataset.pv ? null : b.dataset.pv; // tocar el mismo de nuevo lo saca
+      try {
+        await call(`/pub/share/${encodeURIComponent(token)}/reels/${rid}/portada`, { method: 'POST', body: JSON.stringify({ voto }) });
+        if (r) r.portada_voto = voto || '';
+        box.querySelectorAll('[data-pv]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pv === voto)));
+        toast(voto ? 'Gracias: anotamos tu opinión de la portada' : 'Voto sacado');
+      } catch (e) { toast(e.message, true); }
     }
     function findReel(rid) { for (const c of data.pending) { const r = c.reels.find((x) => x.id === rid); if (r) return r; } return null; }
     async function tcAdd(box) {
@@ -138,13 +150,15 @@
     document.addEventListener('click', (e) => {
       const s = e.target.closest('[data-seek]'); if (s) { const v = s.closest('article')?.querySelector('video'); if (v) { v.currentTime = Number(s.dataset.seek); v.play().catch(() => {}); } return; }
       const a = e.target.closest('[data-tc="add"]'); if (a) tcAdd(a.closest('.tc'));
+      const pv = e.target.closest('[data-pv]'); if (pv) votarPortada(pv);
     });
     function wireClip(el) {
       el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
         const ok = b.dataset.act === 'ok';
         const note = el.querySelector('.note').value.trim(), who = el.querySelector('.who').value.trim();
         const ids = [...el.querySelectorAll('[data-rid]:checked')].map((x) => Number(x.dataset.rid));
-        if (!ok && !note) { toast('Contanos qué cambiar: el comentario es obligatorio', true); el.querySelector('.note').focus(); return; }
+        const conMarcas = [...el.querySelectorAll('.tc')].some((t) => (findReel(Number(t.dataset.rid))?.comments || []).length);
+        if (!ok && !note && !conMarcas) { toast('Contanos qué cambiar: escribí el comentario o dejá uno en el segundo exacto del video', true); el.querySelector('.note').focus(); return; }
         if (who) localStorage.setItem('acm.nombre', who);
         b.disabled = true;
         try {

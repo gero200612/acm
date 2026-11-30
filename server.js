@@ -29,7 +29,7 @@ import { flushAlerts, dailySummary, editorAtrasado, cuentaAlert, AUTH_ERROR, wee
 import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf } from './planner.js';
 import { initMetrics, readDue, weightsOf, WEIGHT_KEYS } from './metrics.js';
 import { initMarketing, marketingCycle, projectsToCycle } from './marketing.js';
-import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS } from './memory.js';
+import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS, pesosDeRechazo } from './memory.js';
 import { initKnowledge, addItems, addInstagram, search, stats, fillVectors, KINDS, outliers } from './knowledge.js';
 import { initShare, mountShare, ensureReportLink } from './share.js';
 import { initWatch, watchCycle } from './watch.js';
@@ -133,6 +133,9 @@ if (!cols('reels').includes('redo')) db.exec("ALTER TABLE reels ADD COLUMN redo 
 if (!cols('reels').includes('redo_pedido')) db.exec("ALTER TABLE reels ADD COLUMN redo_pedido TEXT DEFAULT ''");
 if (!cols('reels').includes('redo_detail')) db.exec("ALTER TABLE reels ADD COLUMN redo_detail TEXT DEFAULT ''");
 if (!cols('reels').includes('review_note')) db.exec("ALTER TABLE reels ADD COLUMN review_note TEXT DEFAULT ''");
+// cuándo se pidió el rehacer (para ofrecer Reintentar si no llega) y lo que se anotó en learnings por la última decisión (para deshacerlo si cambia)
+if (!cols('reels').includes('redo_at')) db.exec("ALTER TABLE reels ADD COLUMN redo_at TEXT DEFAULT ''");
+if (!cols('reels').includes('learn_log')) db.exec("ALTER TABLE reels ADD COLUMN learn_log TEXT DEFAULT ''");
 db.exec('DROP INDEX IF EXISTS reels_editor_edition');
 // la clave de idempotencia es un UUID de la edición del editor, y vale dentro de su crudo
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS reels_editor_edition2 ON reels(source_id, editor_edition_id) WHERE editor_edition_id IS NOT NULL');
@@ -151,6 +154,8 @@ if (!cols('learnings').includes('publico')) db.exec("ALTER TABLE learnings ADD C
 if (!cols('projects').includes('territorio')) db.exec("ALTER TABLE projects ADD COLUMN territorio TEXT DEFAULT ''");
 if (!cols('projects').includes('foto_dirigente')) db.exec("ALTER TABLE projects ADD COLUMN foto_dirigente TEXT DEFAULT ''");
 if (!cols('reels').includes('portada_voto')) db.exec("ALTER TABLE reels ADD COLUMN portada_voto TEXT DEFAULT ''");
+// quién votó la portada (opinion_dueno: el equipo; opinion_dirigente: desde el link), para deshacer el voto con el mismo origen
+if (!cols('reels').includes('portada_voto_origen')) db.exec("ALTER TABLE reels ADD COLUMN portada_voto_origen TEXT DEFAULT ''");
 // banco de fotos de referencia por lugar (lugar en minúsculas y sin tildes); si/no = votos sobre portadas hechas con esa foto
 db.exec(`CREATE TABLE IF NOT EXISTS portada_refs (
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, lugar TEXT NOT NULL DEFAULT '', imagen_url TEXT NOT NULL,
@@ -298,6 +303,7 @@ app.get('/api/projects/:id/memory', requireAuth, (req, res) => {
 });
 // el editor entrega una edición lista: ACM baja el archivo (y la portada), lo guarda donde guarda todo y crea el reel
 // solo se baja de la dirección pública del editor (nada de URLs ajenas), sin seguir redirecciones y con tope de tamaño
+export const muestraParaPersona = (clipId) => crypto.createHash('sha256').update(clipId).digest()[0] % 4 === 0;
 const editorOrigin = () => { try { return new URL(process.env.EDITOR_PUBLIC_URL || '').origin; } catch { return ''; } };
 const deEditor = (u) => { try { const o = editorOrigin(); return !!o && new URL(String(u)).origin === o; } catch { return false; } };
 async function bajar(url, dest, maxBytes) {
@@ -321,6 +327,8 @@ app.post('/api/editor/edicion', requireEditor, async (req, res) => {
   if (!['pendiente', 'aprobado', 'rechazado'].includes(review)) return res.status(400).json({ error: 'Revisión inválida: pendiente, aprobado o rechazado' });
   // la aprobación automática solo vale si el proyecto la tiene prendida
   if (review === 'aprobado' && get('SELECT review_mode FROM projects WHERE id = ?', crudo.project_id)?.review_mode !== 'auto') review = 'pendiente';
+  // en automático igual 1 de cada 4 recortes lo mira una persona (si no, se deja de aprender de opiniones): se decide por el clip_id, así las 3 versiones van juntas
+  if (review === 'aprobado' && muestraParaPersona(String(b.clip_id))) review = 'pendiente';
   const json = (v) => (v === undefined || v === null ? null : typeof v === 'string' ? v : JSON.stringify(v));
   const id = crypto.randomUUID(), tmp = path.join(UPLOADS, `tmp-ed-${id}.mp4`);
   let file = `${id}.mp4`, storage = 'local', cover = '';
@@ -396,11 +404,14 @@ app.post('/api/editor/rehecho', requireEditor, (req, res) => {
   if (!b.ok) run("UPDATE reels SET redo = 'error', redo_detail = ? WHERE id = ?", String(b.detalle || 'El editor no pudo rehacerla').slice(0, 400), r.id);
   res.json({ ok: true });
 });
+const comentariosDe = (reelId) => (commentsOf(db, [reelId])[reelId] || []).map((c) => ({ segundo: c.at_s, texto: c.text }));
+// el texto del rechazo cuando la persona solo dejó comentarios en la línea de tiempo
+const motivoDeComentarios = (reelId) => { const c = comentariosDe(reelId); return c.length ? `Ver comentarios: ${c.map((x) => `${Math.floor(x.segundo / 60)}:${String(Math.floor(x.segundo % 60)).padStart(2, '0')} ${x.texto}`).join(' · ')}`.slice(0, 2000) : ''; };
 // pedirle al editor que rehaga una edición con lo que pidió la persona
 async function sendRedo(reel, pedido) {
   const base = (process.env.EDITOR_URL || '').replace(/\/+$/, '');
   const fail = (msg) => { run("UPDATE reels SET redo = 'error', redo_detail = ? WHERE id = ?", msg.slice(0, 400), reel.id); return false; };
-  run("UPDATE reels SET redo = 'pedido', redo_pedido = ?, redo_detail = '' WHERE id = ?", pedido, reel.id);
+  run("UPDATE reels SET redo = 'pedido', redo_pedido = ?, redo_detail = '', redo_at = datetime('now') WHERE id = ?", pedido, reel.id);
   if (!base) return fail('El editor no está conectado: no se puede rehacer todavía.');
   if (!reel.editor_edition_id) return fail('Esta versión no salió del editor: no se puede rehacer.');
   const crudo = reel.source_id ? get('SELECT * FROM reels WHERE id = ?', reel.source_id) : null;
@@ -409,7 +420,8 @@ async function sendRedo(reel, pedido) {
   try {
     const resp = await fetch(`${base}/rehacer`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.EDITOR_TOKEN || ''}` }, signal: AbortSignal.timeout(20000),
-      body: JSON.stringify({ edicion_id: reel.editor_edition_id, pedido, url: await crudoUrl(crudo) }),
+      // los comentarios que dejaron en segundos exactos de esta versión («0:12 zoom a la cara»): el editor los lee con su segundo
+      body: JSON.stringify({ edicion_id: reel.editor_edition_id, pedido, url: await crudoUrl(crudo), comentarios: comentariosDe(reel.id) }),
     });
     if (!resp.ok) return fail(resp.status === 404 ? 'El editor ya no tiene esta edición: no se puede rehacer.' : `El editor respondió ${resp.status}`);
     return true;
@@ -428,6 +440,7 @@ mountComments(app, { get, run, db });
 initRefs(db);
 mountRefs(app, { get, all, run });
 mountShare(app, {
+  votarPortada: (reel, voto) => votarPortada(reel, voto, 'opinion_dirigente'),
   get, all, run, db, tz: TZ, reviewClip: (...x) => reviewClip(...x),
   sendMedia: async (res, file, next) => {
     const f = path.basename(file);
@@ -1662,15 +1675,18 @@ app.put('/api/projects/:id/pauta', (req, res) => {
 
 // ---------- Para aprobar: Gero revisa cada recorte (las 3 ediciones hermanas juntas) ----------
 const parseJson = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+const REDO_TRABADO_MS = 30 * 60e3;
 app.get('/api/projects/:id/review', (req, res) => {
   const p = get('SELECT id, review_mode FROM projects WHERE id = ?', req.params.id);
   if (!p) return res.status(404).json({ error: 'No existe el proyecto' });
   const reels = all(`SELECT r.id, r.title, r.caption, r.hashtags, r.file, r.preview, r.cover, r.duration, r.clip_id, r.moment, r.recipe, r.review, r.review_note, r.created_at, r.publico,
-    r.redo, r.redo_pedido, r.redo_detail, r.portada_voto, c.title AS crudo_title, c.etiqueta AS crudo_etiqueta
+    r.redo, r.redo_pedido, r.redo_detail, r.redo_at, r.portada_voto, c.title AS crudo_title, c.etiqueta AS crudo_etiqueta
     FROM reels r LEFT JOIN reels c ON c.id = r.source_id WHERE r.project_id = ? AND r.kind = 'listo' AND r.clip_id IS NOT NULL ORDER BY r.id`, p.id);
   const clips = new Map();
   const notes = commentsOf(db, reels.map((r) => r.id));
-  for (const r of reels) { if (!clips.has(r.clip_id)) clips.set(r.clip_id, []); clips.get(r.clip_id).push({ ...r, recipe: parseJson(r.recipe), moment: parseJson(r.moment), comments: notes[r.id] || [] }); }
+  // un rehacer que no llegó en 30 min se ofrece reintentar (el editor pudo estar apagado o perder el pedido)
+  const trabado = (r) => r.redo === 'pedido' && r.redo_at && Date.now() - new Date(String(r.redo_at).replace(' ', 'T') + 'Z') > REDO_TRABADO_MS;
+  for (const r of reels) { if (!clips.has(r.clip_id)) clips.set(r.clip_id, []); clips.get(r.clip_id).push({ ...r, redo_trabado: trabado(r), recipe: parseJson(r.recipe), moment: parseJson(r.moment), comments: notes[r.id] || [] }); }
   const ctx = (rs) => ({ crudo: rs[0].crudo_title || '', barrio: rs[0].crudo_etiqueta || '' });
   const pending = [...clips.entries()].filter(([, rs]) => rs.some((r) => r.review === 'pendiente'))
     .map(([clip_id, rs]) => ({ clip_id, moment: rs[0].moment, ...ctx(rs), reels: rs }));
@@ -1686,7 +1702,7 @@ app.get('/api/projects/:id/review', (req, res) => {
 app.post('/api/reels/:id/rehacer', async (req, res) => {
   const r = get("SELECT * FROM reels WHERE id = ? AND kind = 'listo' AND review = 'rechazado'", req.params.id);
   if (!r) return res.status(404).json({ error: 'No existe esa versión rechazada' });
-  const pedido = String(req.body?.pedido || r.redo_pedido || r.review_note || '').trim().slice(0, 2000);
+  const pedido = String(req.body?.pedido || r.redo_pedido || r.review_note || motivoDeComentarios(r.id) || '').trim().slice(0, 2000);
   if (!pedido) return res.status(400).json({ error: 'Contanos qué cambiar' });
   const ok = await sendRedo(r, pedido);
   res.status(ok ? 200 : 502).json(ok ? { ok: true } : { error: get('SELECT redo_detail FROM reels WHERE id = ?', r.id).redo_detail });
@@ -1695,6 +1711,24 @@ app.post('/api/clips/:clip_id/review', (req, res) => {
   const out = reviewClip(req.params.clip_id, req.body || {}, { reviewer: req.user.id ? `${req.user.name} <${req.user.email}>` : 'Dueño', ...(req.user.role === 'general' ? {} : { onlyProject: req.user.project_id }) });
   res.status(out.status).json(out.body);
 });
+function aprender(r, wins, origin, texto = '') {
+  const vars = Object.fromEntries(Object.entries(recipeVars(parseJson(r.recipe))).filter(([k]) => !k.startsWith('portada_'))); // la portada se aprende con su propio 👍/👎
+  const pesos = wins ? Object.fromEntries(Object.keys(vars).map((k) => [k, 1])) : pesosDeRechazo(texto, vars);
+  const log = [];
+  for (const [variable, value] of Object.entries(vars)) {
+    const n = pesos[variable] || 0;
+    if (!n) continue;
+    run('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)', r.project_id, variable, value, wins * n, n, origin, r.publico || '');
+    log.push([variable, value, wins * n, n]);
+  }
+  run('UPDATE reels SET learn_log = ? WHERE id = ?', JSON.stringify({ origin, publico: r.publico || '', filas: log }), r.id);
+}
+function desaprender(r) {
+  const l = parseJson(get('SELECT learn_log FROM reels WHERE id = ?', r.id)?.learn_log);
+  if (!l?.filas?.length) return;
+  for (const [variable, value, w, n] of l.filas) run('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)', r.project_id, variable, value, -w, -n, l.origin, l.publico || '');
+  run("UPDATE reels SET learn_log = '' WHERE id = ?", r.id);
+}
 // Aprobar o rechazar un recorte (todas sus ediciones). La usan el panel y el link compartido (onlyProject: el recorte tiene que ser de ese proyecto).
 function reviewClip(clipId, body, { onlyProject = null, onlyPending = false, origin = 'opinion_dueno', who = '', reviewer = '' } = {}) {
   const fail = (status, error) => ({ status, body: { error } });
@@ -1702,7 +1736,7 @@ function reviewClip(clipId, body, { onlyProject = null, onlyPending = false, ori
   // (lo que no se nombra no se toca: nada se aprueba sin que alguien lo elija)
   const porVersion = Array.isArray(body.decisiones) ? body.decisiones : null;
   const decision = porVersion ? (porVersion.some((d) => d?.decision === 'rechazar') ? 'rechazar' : 'aprobar') : body.decision;
-  const note = String(porVersion ? porVersion.filter((d) => d?.decision === 'rechazar').map((d) => String(d.comentario || '').trim()).filter(Boolean).join(' · ') : body.comentario || '').trim();
+  let note = String(porVersion ? '' : body.comentario || '').trim();
   if (note.length > 2000 || (porVersion && porVersion.some((d) => String(d?.comentario || '').length > 2000))) return fail(400, 'El comentario pasa de 2000 caracteres');
   const reels = all("SELECT * FROM reels WHERE clip_id = ? AND kind = 'listo' ORDER BY id", clipId);
   if (!reels.length || (onlyProject != null && reels[0].project_id !== onlyProject)) return fail(404, 'No existe ese recorte');
@@ -1710,8 +1744,16 @@ function reviewClip(clipId, body, { onlyProject = null, onlyPending = false, ori
   if (onlyPending && !reels.some((r) => r.review === 'pendiente')) return fail(409, 'Este recorte ya se decidió.');
   if (porVersion && (!porVersion.length || porVersion.some((d) => !['aprobar', 'rechazar'].includes(d?.decision)))) return fail(400, 'Cada versión va con aprobar o rechazar');
   if (!['aprobar', 'rechazar'].includes(decision)) return fail(400, 'La decisión es aprobar o rechazar');
-  if (porVersion ? porVersion.some((d) => d.decision === 'rechazar' && !String(d.comentario || '').trim()) : decision === 'rechazar' && !note) return fail(400, 'Para rechazar contanos por qué: el comentario es obligatorio');
+  // rechazar sin escribir el motivo vale si la versión tiene comentarios en la línea de tiempo: esos son el motivo
+  if (porVersion) for (const d of porVersion) if (d.decision === 'rechazar' && !String(d.comentario || '').trim() && reels.some((r) => r.id === Number(d.id))) d.comentario = motivoDeComentarios(Number(d.id));
+  if (!porVersion && decision === 'rechazar' && !note) {
+    const ids0 = Array.isArray(body.rechazar_ids) && body.rechazar_ids.length ? body.rechazar_ids.map(Number) : reels.map((r) => r.id);
+    const m = ids0.filter((i) => reels.some((r) => r.id === i)).map(motivoDeComentarios).filter(Boolean).join(' · ').slice(0, 2000);
+    if (m) return reviewClip(clipId, { ...body, comentario: m }, { onlyProject, onlyPending, origin, who, reviewer });
+  }
+  if (porVersion ? porVersion.some((d) => d.decision === 'rechazar' && !String(d.comentario || '').trim()) : decision === 'rechazar' && !note) return fail(400, 'Para rechazar contanos por qué: escribí el comentario o dejá uno en la línea de tiempo');
   const projectId = reels[0].project_id;
+  if (porVersion) note = porVersion.filter((d) => d?.decision === 'rechazar').map((d) => String(d.comentario || '').trim()).filter(Boolean).join(' · ').slice(0, 2000);
   // desde un link solo se tocan las ediciones que siguen pendientes: lo ya decidido queda como está
   const scope = onlyPending ? reels.filter((r) => r.review === 'pendiente') : reels;
   const ids = porVersion ? porVersion.map((d) => Number(d.id)) : Array.isArray(body.rechazar_ids) ? body.rechazar_ids.map(Number) : [];
@@ -1736,10 +1778,8 @@ function reviewClip(clipId, body, { onlyProject = null, onlyPending = false, ori
   const why = 'El recorte se rechazó: ya no está aprobado.';
   for (const id of rejected) run("UPDATE posts SET status = 'bloqueado', note = ? WHERE reel_id = ? AND status = 'programado'", why, id);
   run('INSERT INTO clip_reviews (clip_id, project_id, decision, rechazar_ids, comentario, reviewer) VALUES (?, ?, ?, ?, ?, ?)', clipId, projectId, decision, JSON.stringify([...rejected]), who ? `${note}${note ? ' ' : ''}(por link: ${who})`.trim() : note, reviewer || (who ? `link: ${who}` : ''));
-  for (const { r, wins } of affected) for (const [variable, value] of Object.entries(recipeVars(parseJson(r.recipe)))) {
-    if (variable.startsWith('portada_')) continue; // la portada se aprende con su propio 👍/👎, no con aprobar o rechazar el video
-    run("INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, 1, ?, ?)", projectId, variable, value, wins, origin, r.publico || '');
-  }
+  // lo aprendido: si la versión ya tenía una decisión anotada, primero se deshace (cambiar de opinión no suma dos veces)
+  for (const { r, wins } of affected) { desaprender(r); aprender(r, wins, origin, wins ? '' : `${notaDe.get(r.id) || note} ${motivoDeComentarios(r.id)}`); }
   if (affected.some((x) => x.wins)) replanificar(projectId);
   const mode = get('SELECT review_mode FROM projects WHERE id = ?', projectId).review_mode;
   const next = reviewMode(mode, all('SELECT decision FROM clip_reviews WHERE id IN (SELECT max(id) FROM clip_reviews WHERE project_id = ? GROUP BY clip_id) ORDER BY id DESC LIMIT 20', projectId).map((x) => x.decision));
@@ -1748,19 +1788,19 @@ function reviewClip(clipId, body, { onlyProject = null, onlyPending = false, ori
 }
 // 👍/👎 a la portada de una versión: suma (o deshace) en learnings las variables portada_* y en portada_refs la foto de referencia
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-function votarPortada(reel, voto) {
-  const prev = reel.portada_voto || '';
+function votarPortada(reel, voto, origen = 'opinion_dueno') {
+  const prev = reel.portada_voto || '', prevOrigen = reel.portada_voto_origen || 'opinion_dueno';
   if (prev === (voto || '')) return;
   const rec = parseJson(reel.recipe) || {}, pid = reel.project_id, pub = reel.publico || '';
   const vars = Object.entries(rec.variables || {}).filter(([k, v]) => PORTADA_VARS.includes(k) && typeof v === 'string' && v);
   const ref = rec.portada?.chango?.referencia, imagen = String(ref?.imagen_url || '').slice(0, 2000);
   // signo +1 suma el voto, -1 lo deshace: 👍 mueve victorias y pruebas, 👎 solo las pruebas
-  const mover = (v, signo) => {
+  const mover = (v, signo, org) => {
     const w = v === 'si' ? signo : 0;
     for (const [variable, value] of vars) {
-      const f = get("SELECT id FROM learnings WHERE project_id = ? AND variable = ? AND value = ? AND origin = 'opinion_dueno' AND network IS NULL AND publico = ?", pid, variable, value, pub);
+      const f = get('SELECT id FROM learnings WHERE project_id = ? AND variable = ? AND value = ? AND origin = ? AND network IS NULL AND publico = ?', pid, variable, value, org, pub);
       if (f) run("UPDATE learnings SET wins = max(0, wins + ?), trials = max(0, trials + ?), updated_at = datetime('now') WHERE id = ?", w, signo, f.id);
-      else if (signo > 0) run("INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, ?, 'opinion_dueno', ?)", pid, variable, value, w, signo, pub);
+      else if (signo > 0) run('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)', pid, variable, value, w, signo, org, pub);
     }
     if (imagen) {
       const col = v === 'si' ? 'si' : 'no';
@@ -1769,9 +1809,9 @@ function votarPortada(reel, voto) {
       else run(`UPDATE portada_refs SET ${col} = max(0, ${col} - 1) WHERE project_id = ? AND imagen_url = ?`, pid, imagen);
     }
   };
-  if (prev) mover(prev, -1);
-  if (voto) mover(voto, 1);
-  run('UPDATE reels SET portada_voto = ? WHERE id = ?', voto || '', reel.id);
+  if (prev) mover(prev, -1, prevOrigen);
+  if (voto) mover(voto, 1, origen);
+  run('UPDATE reels SET portada_voto = ?, portada_voto_origen = ? WHERE id = ?', voto || '', voto ? origen : '', reel.id);
 }
 app.post('/api/reels/:id/portada', (req, res) => {
   const voto = req.body?.voto ?? null;
