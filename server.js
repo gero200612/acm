@@ -182,6 +182,9 @@ for (const [c, def] of [['creds', "TEXT DEFAULT ''"], ['connected_as', "TEXT DEF
 // cuenta de prueba aislada (solo administradores generales): se conecta solo con el permiso de su página (ACM nunca la suma a un
 // portfolio comercial), nunca entra en la pauta (ni campañas ni promociones) y publica como mucho AISLADA_POR_DIA video por día
 if (!cols('accounts').includes('aislada')) db.exec('ALTER TABLE accounts ADD COLUMN aislada INTEGER NOT NULL DEFAULT 0');
+// cuenta a mano: aislada y SIN ninguna conexión (ni la app de Sincro ni otra): no tiene token, ACM no publica ni lee nada de la red;
+// se sube desde el celular y los números se cargan a mano en ACM (status 'manual')
+if (!cols('accounts').includes('manual')) db.exec('ALTER TABLE accounts ADD COLUMN manual INTEGER NOT NULL DEFAULT 0');
 const AISLADA_POR_DIA = 1;
 
 const all = (sql, ...p) => db.prepare(sql).all(...p);
@@ -436,15 +439,22 @@ async function sendRedo(reel, pedido) {
 app.use('/api', requireAuth);
 mountUsers(app, { db });
 // una publicación de una cuenta de prueba aislada tampoco existe para quien no es general (editar, borrar, publicar ya, intercambiar)
-app.use(/^\/api\/posts\/(\d+|swap)(?:\/|$)/i, (req, res, next) => {
+app.use(/^\/api\/posts\/(\d+|swap)(?=\/|$)/i, (req, res, next) => {
   if (esGeneral(req.user)) return next();
   const m = req.originalUrl.match(/^\/api\/posts\/(\d+)/i); // Express no distingue mayúsculas: el control tampoco
   const ids = m ? [Number(m[1])] : [Number(req.body?.a), Number(req.body?.b)];
   if (ids.some((i) => get('SELECT a.aislada FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?', i)?.aislada)) return res.status(404).json({ error: 'No existe' });
   next();
 });
+// una cuenta a mano no se conecta nunca: ni con un clic, ni pegando un token, ni probando la conexión
+app.use(/^\/api\/accounts\/(\d+)\/(connection|test|meta|oauth|tiktok)(?=\/|$)/i, (req, res, next) => {
+  const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/i)?.[1]);
+  if (get('SELECT manual FROM accounts WHERE id = ?', id)?.manual) return res.status(400).json({ error: 'Esta cuenta se carga a mano: no se conecta a ninguna app.' });
+  next();
+});
 // una cuenta de prueba aislada no existe para quien no es administrador general (ni verla, ni tocarla, ni sus videos)
-app.use(/^\/api\/accounts\/(\d+)(?:\/|$)/i, (req, res, next) => {
+app.use(/^\/api\/accounts\/(\d+)(?=\/|$)/i, // (?=…): sin consumir la barra, así Express lo aplica también a /api/accounts/5/lo-que-sea
+  (req, res, next) => {
   const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/i)?.[1]);
   if (!esGeneral(req.user) && get('SELECT aislada FROM accounts WHERE id = ?', id)?.aislada) return res.status(404).json({ error: 'No existe' });
   next();
@@ -860,7 +870,15 @@ app.post('/api/projects/:id/accounts', (req, res) => {
   const b = pick(req.body || {}, A_FIELDS);
   if (!NETWORKS.includes(b.network)) return res.status(400).json({ error: 'Falta la red' });
   // el nombre de la cuenta lo trae la conexión
-  const aislada = req.body?.aislada === true;
+  const manual = req.body?.manual === true, aislada = req.body?.aislada === true || manual;
+  if (manual) {
+    if (!esGeneral(req.user)) return res.status(403).json({ error: 'Las cuentas de prueba las agrega un administrador general' });
+    const handle = String(req.body?.handle || '').trim().replace(/^@/, '').slice(0, 80);
+    if (!handle) return res.status(400).json({ error: 'Poné el nombre de la cuenta (@usuario)' });
+    const r = run("INSERT INTO accounts (project_id, network, handle, connected_as, kind, status, posts_per_day, aislada, manual, followers) VALUES (?, ?, ?, ?, 'prueba', 'manual', ?, 1, 1, ?)",
+      req.params.id, b.network, handle, '@' + handle, AISLADA_POR_DIA, Math.max(0, Math.round(Number(req.body?.followers) || 0)));
+    return res.json(accountOut(get('SELECT * FROM accounts WHERE id = ?', r.lastInsertRowid)));
+  }
   if (aislada && !esGeneral(req.user)) return res.status(403).json({ error: 'Las cuentas de prueba aisladas las conecta un administrador general' });
   if (aislada && !['instagram', 'facebook', 'tiktok', 'youtube'].includes(b.network)) return res.status(400).json({ error: 'Red inválida' });
   const r = run("INSERT INTO accounts (project_id, network, handle, kind, status, posts_per_day, aislada) VALUES (?, ?, '', ?, 'pendiente', ?, ?)",
@@ -877,6 +895,11 @@ app.put('/api/accounts/:id', (req, res) => {
     const k = String(req.body.publico || '');
     if (k && !publicosDe(a.project_id).some((x) => x.clave === k)) return res.status(400).json({ error: 'Ese público no está en el proyecto: cargalo en Ajustes' });
     data.publico = k;
+  }
+  if (a.manual) {
+    if (req.body?.followers !== undefined) data.followers = Math.max(0, Math.round(Number(req.body.followers) || 0));
+    if (req.body?.handle !== undefined) { const h = String(req.body.handle || '').trim().replace(/^@/, '').slice(0, 80); if (h) { data.handle = h; data.connected_as = '@' + h; } }
+    if (req.body?.status === 'pausada' || req.body?.status === 'activa') { update('accounts', a.id, data); return res.json(accountOut(get('SELECT * FROM accounts WHERE id = ?', a.id))); }
   }
   if (a.aislada && data.posts_per_day !== undefined) data.posts_per_day = Math.min(AISLADA_POR_DIA, Math.max(0, Number(data.posts_per_day) || 0)); // la de prueba no publica más
   delete data.aislada; delete data.kind;
@@ -1862,6 +1885,48 @@ function programadoDe(ids) {
   const x = get(`SELECT count(*) AS n, count(DISTINCT account_id) AS c, min(scheduled_at) AS p FROM posts WHERE status = 'programado' AND reel_id IN (${q})`, ...ids);
   return { publicaciones: x.n, cuentas: x.c, primera: x.p || '' };
 }
+
+// ---------- Cuentas a mano: lo que se subió desde el celular y sus números, cargados por un general ----------
+const numero = (v) => (v === '' || v === null || v === undefined ? null : Math.max(0, Math.round(Number(v) || 0)));
+function metricasManuales(b) { return { views: numero(b.views), likes: numero(b.likes), comments: numero(b.comments), shares: numero(b.shares) }; }
+app.get('/api/accounts/:id/manual', (req, res) => {
+  const a = get('SELECT * FROM accounts WHERE id = ? AND manual = 1', req.params.id);
+  if (!a) return res.status(404).json({ error: 'No existe' });
+  const posts = all(`SELECT p.id, p.reel_id, p.published_at, p.external_url, r.title, r.cover, m.views, m.likes, m.comments, m.shares, m.at AS medido
+    FROM posts p JOIN reels r ON r.id = p.reel_id LEFT JOIN post_metrics m ON m.id = (SELECT max(id) FROM post_metrics WHERE post_id = p.id)
+    WHERE p.account_id = ? ORDER BY p.published_at DESC`, a.id);
+  // los videos aprobados que todavía no están en ninguna cuenta de esta red (el mismo video en dos cuentas de la red hace que la bloqueen)
+  const libres = all(`SELECT r.id, r.title, r.cover FROM reels r WHERE r.project_id = ? AND r.kind = 'listo' AND r.review = 'aprobado' AND r.archived_at = ''
+    AND NOT EXISTS (SELECT 1 FROM posts p JOIN accounts x ON x.id = p.account_id WHERE p.reel_id = r.id AND x.network = ?) ORDER BY r.id DESC LIMIT 100`, a.project_id, a.network);
+  res.json({ account: accountOut(a), posts, libres });
+});
+app.post('/api/accounts/:id/manual', (req, res) => {
+  const a = get('SELECT * FROM accounts WHERE id = ? AND manual = 1', req.params.id);
+  if (!a) return res.status(404).json({ error: 'No existe' });
+  const b = req.body || {};
+  const reel = get("SELECT id, title FROM reels WHERE id = ? AND project_id = ? AND kind = 'listo'", Number(b.reel_id), a.project_id);
+  if (!reel) return res.status(400).json({ error: 'Elegí cuál de los videos de ACM se subió' });
+  const ya = get('SELECT x.handle FROM posts p JOIN accounts x ON x.id = p.account_id WHERE p.reel_id = ? AND x.network = ?', reel.id, a.network);
+  if (ya) return res.status(400).json({ error: `Ese video ya está en @${ya.handle} de la misma red: subí otro.` });
+  const at = schedAt(b.published_at);
+  if (!at) return res.status(400).json({ error: 'Fecha inválida: AAAA-MM-DD HH:MM' });
+  const url = String(b.url || '').trim();
+  if (url && !/^https:\/\/(www\.)?(instagram\.com|facebook\.com|fb\.watch|tiktok\.com|vm\.tiktok\.com|youtube\.com|youtu\.be)\//i.test(url)) return res.status(400).json({ error: 'El link tiene que ser de Instagram, Facebook, TikTok o YouTube' });
+  const r = run("INSERT INTO posts (project_id, reel_id, account_id, scheduled_at, published_at, status, external_url, note) VALUES (?, ?, ?, ?, ?, 'publicado', ?, 'a mano')", a.project_id, reel.id, a.id, at, at, url);
+  const m = metricasManuales(b);
+  if (Object.values(m).some((v) => v !== null)) run("INSERT INTO post_metrics (post_id, views, likes, comments, shares, note) VALUES (?, ?, ?, ?, ?, 'manual')", r.lastInsertRowid, m.views, m.likes, m.comments, m.shares);
+  if (b.followers !== undefined && b.followers !== '') run('UPDATE accounts SET followers = ? WHERE id = ?', numero(b.followers), a.id);
+  res.json({ ok: true, id: r.lastInsertRowid });
+});
+// actualizar los números de una publicación a mano (queda como una medición nueva, así se ve cómo crece)
+app.post('/api/posts/:id/manual', (req, res) => {
+  const p = get('SELECT p.id FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.id = ? AND a.manual = 1', req.params.id);
+  if (!p) return res.status(404).json({ error: 'No existe' });
+  const m = metricasManuales(req.body || {});
+  if (!Object.values(m).some((v) => v !== null)) return res.status(400).json({ error: 'Cargá al menos un número' });
+  run("INSERT INTO post_metrics (post_id, views, likes, comments, shares, note) VALUES (?, ?, ?, ?, ?, 'manual')", p.id, m.views, m.likes, m.comments, m.shares);
+  res.json({ ok: true });
+});
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'No existe' }));
 app.use((err, req, res, next) => { console.error(err); res.status(err.status || 500).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'El archivo pasa de 1 GB' : 'Error del servidor' }); });

@@ -197,6 +197,9 @@ export function recorridoCases(sb) {
       const postId = sb.box.sql('SELECT id FROM posts WHERE account_id = ?', ais.j.id)[0].id;
       eq((await adm('PUT', `/api/posts/${postId}`, { scheduled_at: '2030-01-02 10:00' })).status, 404, 'ni edita sus publicaciones');
       eq((await adm('DELETE', `/api/posts/${postId}`)).status, 404, 'ni las borra');
+      eq((await adm('POST', `/api/accounts/${ais.j.id}/test`, {})).status, 404, 'ni prueba su conexión (subruta)');
+      eq((await adm('DELETE', `/api/accounts/${ais.j.id}/connection`)).status, 404, 'ni la desconecta (subruta)');
+      eq((await adm('POST', `/api/posts/${postId}/now`, {})).status, 404, 'ni publica ya (subruta)');
       yes([403, 404].includes((await adm('DELETE', `/API/POSTS/${postId}`)).status), 'ni con la ruta en mayúsculas');
       yes([403, 404].includes((await adm('PUT', `/API/Accounts/${ais.j.id}`, { status: 'pausada' })).status), 'ni la cuenta con la ruta en mayúsculas');
       eq(sb.box.sql('SELECT count(*) n FROM posts WHERE id = ?', postId)[0].n, 1, 'la publicación sigue ahí');
@@ -217,6 +220,30 @@ export function recorridoCases(sb) {
       eq((g.upcoming || []).some((x) => x.id && sb.box.sql('SELECT account_id FROM posts WHERE id = ?', x.id)[0]?.account_id === ais.j.id), false, 'el link del dirigente no la muestra');
       eq((await api('DELETE', `/api/accounts/${ais.j.id}`)).status, 200, 'se borra');
       sb.box.write('DELETE FROM posts WHERE reel_id = ?', reel); sb.box.write('DELETE FROM reels WHERE id = ?', reel); // no dejar nada para los casos que siguen
+    }],
+    [G('roles'), 'Cuentas a mano: sin ninguna conexión (no se conectan ni prueban), el general carga qué video subió y sus números; ACM no la publica ni la lee; el admin no la ve', async () => {
+      const mn = await api('POST', `/api/projects/${c.p}/accounts`, { network: 'instagram', manual: true, handle: '@vecinos.si', followers: 3200 });
+      eq([mn.status, mn.j.manual, mn.j.aislada, mn.j.status, mn.j.connected_as, mn.j.followers], [200, 1, 1, 'manual', '@vecinos.si', 3200], 'alta a mano');
+      for (const [m, r, b] of [['POST', 'test', {}], ['PUT', 'connection', { pageId: '1' }], ['POST', 'meta', { code: 'xxxxxxxxxxxx' }], ['POST', 'oauth', {}]]) eq((await api(m, `/api/accounts/${mn.j.id}/${r}`, b)).status, 400, `no se conecta (${r})`);
+      eq(sb.box.sql('SELECT creds FROM accounts WHERE id = ?', mn.j.id)[0].creds, '', 'sin ningún token');
+      const reel = sb.box.write("INSERT INTO reels (project_id, title, file, kind, review, duration, width, height, clip_id) VALUES (?, 'A mano', 'm.mp4', 'listo', 'aprobado', 10, 1080, 1920, 'clip-mano')", c.p).lastInsertRowid;
+      const info = await api('GET', `/api/accounts/${mn.j.id}/manual`);
+      yes(info.j.libres.some((r) => r.id === reel), 'el video aprobado aparece para cargar');
+      eq((await api('POST', `/api/accounts/${mn.j.id}/manual`, { reel_id: reel, published_at: '2026-12-02 19:00', url: 'https://evil.com/x' })).status, 400, 'link que no es de una red');
+      const ok = await api('POST', `/api/accounts/${mn.j.id}/manual`, { reel_id: reel, published_at: '2026-12-02T19:00', url: 'https://www.instagram.com/reel/abc/', views: 1200, likes: 80, followers: 3250 });
+      eq(ok.status, 200, 'carga el video subido');
+      const po = sb.box.sql('SELECT status, external_id, external_url, published_at FROM posts WHERE id = ?', ok.j.id)[0];
+      eq([po.status, po.external_id, po.published_at], ['publicado', '', '2026-12-02 19:00'], 'queda publicado y sin ID de la red (nadie lo va a leer de la red)');
+      eq((await api('POST', `/api/accounts/${mn.j.id}/manual`, { reel_id: reel, published_at: '2026-12-03 19:00' })).status, 400, 'el mismo video dos veces en la red, no');
+      eq((await api('POST', `/api/posts/${ok.j.id}/manual`, { views: 2500, likes: 140 })).status, 200, 'actualiza los números');
+      eq(sb.box.sql('SELECT views, likes, note FROM post_metrics WHERE post_id = ? ORDER BY id DESC LIMIT 1', ok.j.id)[0], { views: 2500, likes: 140, note: 'manual' }, 'medición nueva');
+      eq(sb.box.sql('SELECT followers FROM accounts WHERE id = ?', mn.j.id)[0].followers, 3250, 'seguidores al día');
+      const adm = await sb.box.client('adm@x.com', 'clave-segura-1');
+      eq((await adm('GET', `/api/accounts/${mn.j.id}/manual`)).status, 404, 'el admin no la ve');
+      eq((await adm('POST', `/api/posts/${ok.j.id}/manual`, { views: 1 })).status, 404, 'ni le carga números');
+      eq((await adm('POST', `/api/projects/${c.p}/accounts`, { network: 'facebook', manual: true, handle: 'x' })).status, 403, 'ni la crea');
+      sb.box.write('DELETE FROM posts WHERE account_id = ?', mn.j.id); sb.box.write('DELETE FROM reels WHERE id = ?', reel);
+      eq((await api('DELETE', `/api/accounts/${mn.j.id}`)).status, 200, 'se borra');
     }],
     [G('roles'), 'Sombra: sube crudos (aunque pida «listo») y ve el calendario; no aprueba ni ve números, conexiones ni otro proyecto', async () => {
       const u = await sb.box.client('som@x.com', 'clave-segura-1');
@@ -864,7 +891,7 @@ export function recorridoCases(sb) {
       const lk = new URL(jb.body.url), loc = sb.box.base + lk.pathname + lk.search;
       const bajado = await als.exit(() => fetch(loc));
       eq([bajado.status, (await bajado.arrayBuffer()).byteLength], [200, mp4.length], 'el link baja el crudo entero sin sesión');
-      eq((await als.exit(() => fetch(loc.replace(/sig=./, 'sig=0')))).status, 403, 'firma tocada');
+      eq((await als.exit(() => fetch(loc.replace(/sig=(.)/, (_, c) => `sig=${c === '0' ? '1' : '0'}`)))).status, 403, 'firma tocada');
       eq((await api('POST', `/api/projects/${c.p}/reels/partes`, { name: 'virus.exe', size: 10 })).status, 400, 'solo videos');
       await api('DELETE', `/api/reels/${cp.id}`);
       for (const x of [cj, cx, cd]) await api('DELETE', `/api/reels/${x.id}`);

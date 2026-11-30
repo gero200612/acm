@@ -17,7 +17,7 @@ const NETS = {
 // «@usuario» sin repetir la arroba (los de YouTube ya vienen con @)
 const at = (h) => '@' + String(h || '').replace(/^@+/, '');
 const accName = (a) => a.connected_as || a.handle ? (a.connected_as || at(a.handle)) : `${NETS[a.network]?.name || a.network} sin conectar`;
-const ACC_STATUS = { pendiente: 'Sin conectar', conectada: 'Conectada', error: 'Con error', pausada: 'Pausada' };
+const ACC_STATUS = { pendiente: 'Sin conectar', conectada: 'Conectada', error: 'Con error', pausada: 'Pausada', manual: 'A mano' };
 const ICON = {
   home: 'M3 11.5 12 4l9 7.5M5 10v10h14V10',
   plus: 'M12 5v14M5 12h14',
@@ -761,7 +761,7 @@ function cuentasView() {
     <td class="r num">${a.connected_as ? fmt(a.followers) : '—'}</td>
     <td><span class="chip s-${a.status}" ${a.status === 'error' ? `title="${esc(a.last_error)}"` : ''}>${ACC_STATUS[a.status] || esc(a.status)}</span></td>
     <td class="small muted">${a.last_checked_at ? new Date(a.last_checked_at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-    <td class="r nowrap"><button class="btn sm ${a.status === 'conectada' ? '' : 'primary'}" data-act="connect-account">${a.status === 'conectada' ? 'Ver conexión' : 'Conectar'}</button>
+    <td class="r nowrap">${a.manual ? '<button class="btn sm primary" data-act="manual-account">Cargar datos</button>' : `<button class="btn sm ${a.status === 'conectada' ? '' : 'primary'}" data-act="connect-account">${a.status === 'conectada' ? 'Ver conexión' : 'Conectar'}</button>`}
       <button class="icon-btn" data-act="pause-account" title="${a.status === 'pausada' ? 'Reanudar' : 'Pausar'}">${icon(a.status === 'pausada' ? 'play' : 'pause', 16)}</button><button class="icon-btn danger" data-act="del-account" title="Borrar">${icon('trash', 16)}</button></td>
   </tr>`;
   const tabla = (L, conPublico) => `<div class="table-wrap"><table class="list"><thead><tr><th>Cuenta</th>${conPublico ? '<th>Público</th>' : ''}<th class="r">Seguidores</th><th>Conexión</th><th>Última prueba</th><th></th></tr></thead><tbody>${L.map(fila).join('')}</tbody></table></div>`;
@@ -770,6 +770,7 @@ function cuentasView() {
   const prueba = isGeneral() ? `<section class="card ac-prueba"><div class="card-head"><div><h2 class="h2">Cuentas de prueba aisladas</h2>
       <p class="small muted">Solo las ven los administradores generales. Se conectan solo con el permiso de su página (ACM no las suma a ningún portfolio comercial), nunca entran en la pauta ni en promociones, no aparecen en los links del dirigente y publican como mucho 1 video por día.</p></div></div>
     <div class="ac-add ac-add-row">${Object.entries(NETS).map(([k, n]) => `<button data-act="add-net-prueba" data-net="${k}">${netBadge(k)}<span class="n">${n.name}</span>${icon('plus', 16)}</button>`).join('')}</div>
+    <div class="ac-manual"><div><b>O sin conectar a nada</b><p class="small muted">La cuenta no se conecta a ninguna app (ni la de Sincro ni otra): se sube desde el celular y acá se cargan a mano qué video se subió y sus números.</p></div><button class="btn sm" data-act="add-manual">${icon('plus', 14)} Agregar cuenta a mano</button></div>
     ${PRUEBA.length ? tabla(PRUEBA, false) : '<p class="small muted" style="margin-top:10px">Todavía no hay cuentas de prueba.</p>'}</section>` : '';
   return `<div class="ac"><div class="ac-col"><section class="card ac-main"><div class="card-head"><div><h2 class="h2">Cuentas</h2><p class="small muted">${live} de ${A.length} conectadas</p></div></div>${table}</section>${prueba}</div>${side}</div>`;
 }
@@ -2202,6 +2203,47 @@ const CONNECT_STEPS = {
   ],
 };
 
+// ---------- Cuentas a mano (sin ninguna conexión): alta y carga de lo que se subió desde el celular ----------
+function manualNuevaDialog() {
+  const d = openDialog('Agregar cuenta a mano', `<form class="form" id="mn-form">
+    <p class="small muted">No se conecta a ninguna app: ACM no publica ni lee nada de esta cuenta. Se sube desde el celular y los números se cargan acá.</p>
+    <label class="field">Red<select class="input" name="network">${Object.entries(NETS).map(([k, n]) => `<option value="${k}">${n.name}</option>`).join('')}</select></label>
+    <label class="field">Cuenta<input class="input" name="handle" required maxlength="80" placeholder="@usuario"></label>
+    <label class="field">Seguidores hoy<input class="input" name="followers" type="number" min="0" placeholder="3500"></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn primary">Agregar</button></div></form>`);
+  $('#mn-form', d).addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { await api(`/api/projects/${state.project.id}/accounts`, { method: 'POST', body: { network: f.get('network'), handle: f.get('handle'), followers: f.get('followers'), manual: true } }); d.close(); toast('Cuenta agregada: cargale los videos que subas'); render(); }
+    catch (err) { fail(err); }
+  });
+}
+async function manualDatosDialog(id) {
+  let x;
+  try { x = await api(`/api/accounts/${id}/manual`); } catch (err) { fail(err); return; }
+  const a = x.account, ahora = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const num = (n, v) => `<input class="input sm" type="number" min="0" name="${n}" value="${v ?? ''}" aria-label="${n}">`;
+  const filas = x.posts.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>Video</th><th>Subido</th><th class="r">Vistas</th><th class="r">Me gusta</th><th class="r">Coment.</th><th class="r">Compart.</th><th></th></tr></thead><tbody>
+    ${x.posts.map((p) => `<tr data-pid="${p.id}"><td>${p.external_url ? `<a href="${esc(p.external_url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>` : esc(p.title)}</td><td class="small muted">${esc(String(p.published_at).slice(0, 16))}</td>
+      <td class="r">${num('views', p.views)}</td><td class="r">${num('likes', p.likes)}</td><td class="r">${num('comments', p.comments)}</td><td class="r">${num('shares', p.shares)}</td>
+      <td class="r"><button class="btn sm" data-mp="${p.id}">Guardar</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Todavía no cargaste ningún video.</p>';
+  const d = openDialog(`${esc(NETS[a.network].name)} · ${esc(a.connected_as || '@' + a.handle)} (a mano)`, `
+    <form class="form" id="mf-seg"><div class="row"><label class="field" style="flex:1">Seguidores hoy<input class="input" name="followers" type="number" min="0" value="${a.followers || ''}"></label><button class="btn sm">Guardar seguidores</button></div></form>
+    <h3 class="h3" style="margin-top:14px">Videos subidos</h3>${filas}
+    <h3 class="h3" style="margin-top:14px">Cargar un video que se subió</h3>
+    ${x.libres.length ? `<form class="form" id="mf-new">
+      <label class="field">Cuál de los videos de ACM<select class="input" name="reel_id" required>${x.libres.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join('')}</select></label>
+      <div class="two"><label class="field">Cuándo se subió<input class="input" type="datetime-local" name="published_at" value="${ahora}" required></label><label class="field">Link de la publicación<input class="input" name="url" placeholder="https://www.instagram.com/reel/…"></label></div>
+      <div class="two"><label class="field">Vistas${num('views')}</label><label class="field">Me gusta${num('likes')}</label></div>
+      <div class="two"><label class="field">Comentarios${num('comments')}</label><label class="field">Compartidos${num('shares')}</label></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary">Cargar</button></div></form>` : '<p class="small muted">No hay videos aprobados libres para esta red: aprobá más en Para aprobar.</p>'}`);
+  const recargar = () => { d.close(); manualDatosDialog(id); };
+  $('#mf-seg', d).addEventListener('submit', async (e) => { e.preventDefault(); try { await api(`/api/accounts/${id}`, { method: 'PUT', body: { followers: new FormData(e.target).get('followers') } }); toast('Seguidores guardados'); render(); } catch (err) { fail(err); } });
+  $('#mf-new', d)?.addEventListener('submit', async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try { await api(`/api/accounts/${id}/manual`, { method: 'POST', body: { ...f, published_at: String(f.published_at).replace('T', ' ') } }); toast('Video cargado'); recargar(); } catch (err) { fail(err); } });
+  d.querySelectorAll('[data-mp]').forEach((b) => b.addEventListener('click', async () => {
+    const tr = b.closest('tr'), body = Object.fromEntries(['views', 'likes', 'comments', 'shares'].map((k) => [k, $(`[name=${k}]`, tr).value]));
+    try { await api(`/api/posts/${b.dataset.mp}/manual`, { method: 'POST', body }); toast('Números guardados'); } catch (err) { fail(err); }
+  }));
+}
 function connectPanel(acc) {
   const steps = CONNECT_STEPS[acc.network];
   let a = acc, active = 0, busy = '';
@@ -2647,6 +2689,8 @@ document.addEventListener('click', async (e) => {
       case 'user-del': { const u = state.users.find((x) => x.id === Number(el.closest('[data-uid]').dataset.uid)); if (await confirmBox('Borrar usuario', `${esc(u.name)} ya no va a poder entrar a ACM.`)) { await api(`/api/users/${u.id}`, { method: 'DELETE' }); toast('Usuario borrado'); render(); } break; }
       case 'new-account': addAccountDialog(); break;
       case 'add-net': { const acc = await api(`/api/projects/${state.project.id}/accounts`, { method: 'POST', body: { network: el.dataset.net } }); await render(); connectPanel(acc); break; }
+      case 'add-manual': manualNuevaDialog(); break;
+      case 'manual-account': manualDatosDialog(id); break;
       case 'add-net-prueba': { const acc = await api(`/api/projects/${state.project.id}/accounts`, { method: 'POST', body: { network: el.dataset.net, aislada: true } }); await render(); connectPanel(acc); break; }
       case 'cal-prev': case 'cal-next': case 'cal-today': {
         if (state.calMode === 'semana') {
