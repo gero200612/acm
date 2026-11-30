@@ -39,9 +39,9 @@ Regla: la cuenta comprada **nunca** toca la app de Tech Provider («Homero Sincr
 - [ ] Bucket R2 `acm-media` (sin él, el rehacer no puede bajar el crudo: «el crudo no está en el almacenamiento en la nube»)
 - [ ] Música con licencia en el Estudio (o decidir que va sin música)
 - [ ] Alertas por Telegram (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID) para «cuenta con error», «falta material» y caídas del editor
-- [ ] Pushear la rama `editor-acm` de sincro-agents (Estudio: puntuales, estilos de portada, letras). Es un servicio aparte: NO se mergea a `dev`
+- [x] Pushear la rama `editor-acm` de sincro-agents (Estudio: puntuales, estilos de portada, letras). Es un servicio aparte: NO se mergea a `dev` — pusheada 70f43cb (30/11)
 - [ ] Copia de seguridad de la base del editor (~/.cache/acm-local/editor) y de la de ACM antes de arrancar
-- [ ] Ajuste de seguridad pendiente: a quien no es general, una cuenta a mano tiene que responder «no existe» (hoy dice «se carga a mano»)
+- [x] Ajuste de seguridad: a quien no es general, una cuenta a mano responde «no existe» (antes decía «se carga a mano»)
 - [ ] TikTok: esperar la aprobación (hasta entonces publica en privado); Google/YouTube: respuesta esperada entre el 16 y el 30/12
 - [ ] Autorización de Meta para anuncios políticos y consulta legal del padrón (solo si se va a pautar)
 - [ ] Formatos de portada que faltan: etiqueta del barrio («[MARTÍNEZ]») y series con capítulos («CAPÍTULO 4 …»)

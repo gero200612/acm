@@ -240,6 +240,7 @@ export function recorridoCases(sb) {
       eq(sb.box.sql('SELECT followers FROM accounts WHERE id = ?', mn.j.id)[0].followers, 3250, 'seguidores al día');
       const adm = await sb.box.client('adm@x.com', 'clave-segura-1');
       eq((await adm('GET', `/api/accounts/${mn.j.id}/manual`)).status, 404, 'el admin no la ve');
+      eq((await adm('POST', `/api/accounts/${mn.j.id}/test`, {})).status, 404, 'ni se entera de que es a mano (probar conexión)');
       eq((await adm('POST', `/api/posts/${ok.j.id}/manual`, { views: 1 })).status, 404, 'ni le carga números');
       eq((await adm('POST', `/api/projects/${c.p}/accounts`, { network: 'facebook', manual: true, handle: 'x' })).status, 403, 'ni la crea');
       sb.box.write('DELETE FROM posts WHERE account_id = ?', mn.j.id); sb.box.write('DELETE FROM reels WHERE id = ?', reel);

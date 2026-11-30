@@ -10,7 +10,7 @@ Esta semana entra el pago: se compra el servidor y se muda todo.
 - [ ] [Claude] Base del sistema: actualizaciones, firewall (solo 80/443 públicos o nada si va todo por túnel), Docker, usuario sin root para los servicios
 
 ## 2. Estudio
-- [ ] [Claude] Pushear la rama `editor-acm` de sincro-agents (es un servicio aparte: NO se mergea a `dev`) y construir la imagen del Estudio
+- [ ] [Claude] Construir la imagen del Estudio desde la rama `editor-acm` de sincro-agents (ya pusheada 70f43cb; es un servicio aparte: NO se mergea a `dev`)
 - [ ] [Claude] Binarios y modelos: Whisper (`sincro-whisper` + modelos), encuadre por hablante y reconocimiento del dirigente (`sincro-encuadre`, `sincro-dirigente` + modelos), ffmpeg completo
 - [ ] [Claude] Volumen `/datos`: caché de crudos (hasta 50 GB), música con su `indice.json`, fuentes (Barlow Condensed, Montserrat, Bootzy vienen en la imagen)
 - [ ] [Claude] Empresa «acm» y su clave (`ESTUDIO_CLAVES`), `FAL_KEY` para la portada Chango

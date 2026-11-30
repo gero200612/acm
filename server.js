@@ -449,7 +449,11 @@ app.use(/^\/api\/posts\/(\d+|swap)(?=\/|$)/i, (req, res, next) => {
 // una cuenta a mano no se conecta nunca: ni con un clic, ni pegando un token, ni probando la conexión
 app.use(/^\/api\/accounts\/(\d+)\/(connection|test|meta|oauth|tiktok)(?=\/|$)/i, (req, res, next) => {
   const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/i)?.[1]);
-  if (get('SELECT manual FROM accounts WHERE id = ?', id)?.manual) return res.status(400).json({ error: 'Esta cuenta se carga a mano: no se conecta a ninguna app.' });
+  if (get('SELECT manual FROM accounts WHERE id = ?', id)?.manual) {
+    // a quien no es general, ni siquiera se le dice que existe (la cuenta a mano también es aislada)
+    if (!esGeneral(req.user)) return res.status(404).json({ error: 'No existe' });
+    return res.status(400).json({ error: 'Esta cuenta se carga a mano: no se conecta a ninguna app.' });
+  }
   next();
 });
 // una cuenta de prueba aislada no existe para quien no es administrador general (ni verla, ni tocarla, ni sus videos)
