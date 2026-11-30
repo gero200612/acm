@@ -1,0 +1,36 @@
+# Servidores de ACM: sacar el editor y el Estudio de la laptop
+
+Hoy ACM (panel y base) corre en el VPS de OVH con Coolify, y el editor + el Estudio corren en la laptop de Gero con un túnel fijo
+(editor-local.acm.ar → puerto 4000, `~/Documents/acm/editor-local/levantar.sh`). Si la laptop se apaga o se suspende, no se edita nada.
+Esta semana entra el pago: se compra el servidor y se muda todo.
+
+## 1. Comprar y dar acceso
+- [ ] [Gero] Comprar el servidor del editor (referencia: Contabo Cloud VPS 30, 8 núcleos, 24 GB; CPU alcanza para Whisper, el encuadre y Remotion). Separado del de Efaysto
+- [ ] [Gero] Acceso como los demás: SSH solo por la VPN, con clave + «Autorizar» en Telegram; Claude avisa antes de cada ssh
+- [ ] [Claude] Base del sistema: actualizaciones, firewall (solo 80/443 públicos o nada si va todo por túnel), Docker, usuario sin root para los servicios
+
+## 2. Estudio
+- [ ] [Claude] Pushear la rama `editor-acm` de sincro-agents (es un servicio aparte: NO se mergea a `dev`) y construir la imagen del Estudio
+- [ ] [Claude] Binarios y modelos: Whisper (`sincro-whisper` + modelos), encuadre por hablante y reconocimiento del dirigente (`sincro-encuadre`, `sincro-dirigente` + modelos), ffmpeg completo
+- [ ] [Claude] Volumen `/datos`: caché de crudos (hasta 50 GB), música con su `indice.json`, fuentes (Barlow Condensed, Montserrat, Bootzy vienen en la imagen)
+- [ ] [Claude] Empresa «acm» y su clave (`ESTUDIO_CLAVES`), `FAL_KEY` para la portada Chango
+- [ ] [Claude] SearXNG (buscador de fotos de portada) en un contenedor al lado, solo interno
+
+## 3. Editor
+- [ ] [Claude] Imagen desde `acm/editor`, volumen `/data` (base `editor.db`, `entregas/`, banco de `fondos/`)
+- [ ] [Claude] Variables: `EDITOR_TOKEN` (el mismo que tiene ACM), `EDITOR_PUBLIC_URL`, `ACM_URL=https://acm.punchi.dev`, `ESTUDIO_URL` (interno), `ESTUDIO_EMPRESA`, `ESTUDIO_CLAVE`, `ANTHROPIC_API_KEY`, `SEARXNG_URL`
+- [ ] [Claude] Dominio con HTTPS para el editor (ACM le baja los videos); el Estudio sin dominio público
+- [ ] [Claude] Mudar desde la laptop la base del editor y el banco de fondos (`~/.cache/acm-local/editor`) para no perder pedidos de rehacer ni fotos ya elegidas
+
+## 4. ACM apunta al servidor nuevo
+- [ ] [Gero] Crear el bucket R2 `acm-media` (CORS para acm.punchi.dev + token) y cargar `ACM_R2_*` en `~/.sincro/acm-apps.env`
+- [ ] [Gero] Cargar `EDITOR_URL`, `EDITOR_PUBLIC_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y correr `vps/apps.py`
+- [ ] [Claude] Salud: `GET /v1/salud` del Estudio, `/health` del editor, `/api/health` de ACM y `GET /api/editor/aprendizajes/<id>` con el token → 200
+- [ ] [Claude] Un crudo real de punta a punta en el servidor nuevo (transcribir → momentos → editar → portada → Para aprobar) y un rehacer con tiempo
+- [ ] [Gero] Apagar el editor y el túnel de la laptop (y dejar `levantar.sh` solo como plan B)
+
+## 5. Que no se caiga
+- [ ] [Claude] Reinicio automático de los contenedores y aviso por Telegram si el editor o el Estudio no responden
+- [ ] [Claude] Copia diaria de `editor.db` y de la base de ACM a R2, con una prueba de restaurar
+- [ ] [Claude] Borrado automático de entregas viejas y tope de la caché de crudos, para que no se llene el disco
+- [ ] [Claude] Anotar en la memoria cómo entrar, dónde está cada cosa y cómo se recupera
