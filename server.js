@@ -436,16 +436,16 @@ async function sendRedo(reel, pedido) {
 app.use('/api', requireAuth);
 mountUsers(app, { db });
 // una publicación de una cuenta de prueba aislada tampoco existe para quien no es general (editar, borrar, publicar ya, intercambiar)
-app.use(/^\/api\/posts\/(\d+|swap)(?:\/|$)/, (req, res, next) => {
+app.use(/^\/api\/posts\/(\d+|swap)(?:\/|$)/i, (req, res, next) => {
   if (esGeneral(req.user)) return next();
-  const m = req.originalUrl.match(/^\/api\/posts\/(\d+)/);
+  const m = req.originalUrl.match(/^\/api\/posts\/(\d+)/i); // Express no distingue mayúsculas: el control tampoco
   const ids = m ? [Number(m[1])] : [Number(req.body?.a), Number(req.body?.b)];
   if (ids.some((i) => get('SELECT a.aislada FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?', i)?.aislada)) return res.status(404).json({ error: 'No existe' });
   next();
 });
 // una cuenta de prueba aislada no existe para quien no es administrador general (ni verla, ni tocarla, ni sus videos)
-app.use(/^\/api\/accounts\/(\d+)(?:\/|$)/, (req, res, next) => {
-  const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/)?.[1]);
+app.use(/^\/api\/accounts\/(\d+)(?:\/|$)/i, (req, res, next) => {
+  const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/i)?.[1]);
   if (!esGeneral(req.user) && get('SELECT aislada FROM accounts WHERE id = ?', id)?.aislada) return res.status(404).json({ error: 'No existe' });
   next();
 });

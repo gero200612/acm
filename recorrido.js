@@ -197,6 +197,9 @@ export function recorridoCases(sb) {
       const postId = sb.box.sql('SELECT id FROM posts WHERE account_id = ?', ais.j.id)[0].id;
       eq((await adm('PUT', `/api/posts/${postId}`, { scheduled_at: '2030-01-02 10:00' })).status, 404, 'ni edita sus publicaciones');
       eq((await adm('DELETE', `/api/posts/${postId}`)).status, 404, 'ni las borra');
+      yes([403, 404].includes((await adm('DELETE', `/API/POSTS/${postId}`)).status), 'ni con la ruta en mayúsculas');
+      yes([403, 404].includes((await adm('PUT', `/API/Accounts/${ais.j.id}`, { status: 'pausada' })).status), 'ni la cuenta con la ruta en mayúsculas');
+      eq(sb.box.sql('SELECT count(*) n FROM posts WHERE id = ?', postId)[0].n, 1, 'la publicación sigue ahí');
       eq((await adm('GET', `/api/projects/${c.p}/plan?date=2030-01-01`)).j.some((x) => x.account_id === ais.j.id), false, 'el plan del día no la muestra');
       const prog = await adm('POST', `/api/projects/${c.p}/posts`, [{ reel_id: reel, account_id: ais.j.id, scheduled_at: '2030-01-03 10:00' }]);
       eq(prog.status, 400, 'no le programa nada');
