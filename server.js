@@ -29,7 +29,7 @@ import { flushAlerts, dailySummary, editorAtrasado, cuentaAlert, AUTH_ERROR, wee
 import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf } from './planner.js';
 import { initMetrics, readDue, weightsOf, WEIGHT_KEYS } from './metrics.js';
 import { initMarketing, marketingCycle, projectsToCycle } from './marketing.js';
-import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS, pesosDeRechazo } from './memory.js';
+import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS, PORTADA_VARS_CHANGO, pesosDeRechazo } from './memory.js';
 import { initKnowledge, addItems, addInstagram, search, stats, fillVectors, KINDS, outliers } from './knowledge.js';
 import { initShare, mountShare, ensureReportLink } from './share.js';
 import { initWatch, watchCycle } from './watch.js';
@@ -1792,8 +1792,10 @@ function votarPortada(reel, voto, origen = 'opinion_dueno') {
   const prev = reel.portada_voto || '', prevOrigen = reel.portada_voto_origen || 'opinion_dueno';
   if (prev === (voto || '')) return;
   const rec = parseJson(reel.recipe) || {}, pid = reel.project_id, pub = reel.publico || '';
-  const vars = Object.entries(rec.variables || {}).filter(([k, v]) => PORTADA_VARS.includes(k) && typeof v === 'string' && v);
-  const ref = rec.portada?.chango?.referencia, imagen = String(ref?.imagen_url || '').slice(0, 2000);
+  // el estilo siempre; luz, plano y lado solo si la portada es Chango (las recetas viejas, sin estilo, eran todas Chango)
+  const esChango = !rec.variables?.portada_estilo || rec.variables.portada_estilo === 'chango';
+  const vars = Object.entries(rec.variables || {}).filter(([k, v]) => PORTADA_VARS.includes(k) && (esChango || !PORTADA_VARS_CHANGO.includes(k)) && typeof v === 'string' && v);
+  const ref = esChango ? rec.portada?.chango?.referencia : null, imagen = String(ref?.imagen_url || '').slice(0, 2000); // la foto de referencia solo se vota si salió Chango
   // signo +1 suma el voto, -1 lo deshace: 👍 mueve victorias y pruebas, 👎 solo las pruebas
   const mover = (v, signo, org) => {
     const w = v === 'si' ? signo : 0;

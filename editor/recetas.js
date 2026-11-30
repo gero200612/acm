@@ -19,6 +19,9 @@ export const OPCIONES = {
   portada_luz: ['calido', 'neutro', 'frio', 'noche'], // tinte de la foto de fondo; «noche» solo si la foto ya es de noche (portadas.js lo resuelve)
   portada_plano: ['lejos', 'medio', 'cerca'],
   portada_lado: ['izq', 'der', 'centro'],
+  // Estilo de la portada (ver estudio/src/editar/portada-estilos.ts): chango (persona recortada sobre una foto del lugar) y los sacados de las
+  // portadas reales del dirigente: titular (dos colores), pregunta (chica en el medio), cita (textual, con franja), placa (título enorme arriba), limpia (sin texto).
+  portada_estilo: ['chango', 'titular', 'pregunta', 'cita', 'placa', 'limpia'],
 };
 const DIMS = Object.keys(OPCIONES);
 // «karaoke» era un estilo: ahora es el estilo `recuadro` con el karaoke encendido. Lo guardado con el nombre viejo (aprendizajes, estilos de público, recetas pendientes) vale como `recuadro`.
@@ -80,7 +83,7 @@ function elegirEstilos({ semilla = 0, aprendizajes, estilo, gancho: pedido } = {
   // el karaoke ganador «sin» también cuenta como algo aprendido (hay una ganadora que seguir y una versión que explora)
   const hay = Object.keys(g).length > 0 || (karaokeDe(estilo) && puedeSinKaraoke(estilo) && normalizarAprendizajes(aprendizajes).karaoke === 'sin');
   // sin aprendizajes: cada dimensión rota con su propio desfase, así las 3 difieren y, entre momentos, se reparten parejo
-  const rotada = (i) => ({ gancho: elegir('gancho', s + i), subtitulos: elegir('subtitulos', 3 * s + i), musica: elegir('musica', s + i + 1), ritmo: elegir('ritmo', s + i + 1), largo: elegir('largo', s + i + 2), transicion: elegir('transicion', s + i + 3), portada_luz: elegir('portada_luz', s + i), portada_plano: elegir('portada_plano', s + i + 1), portada_lado: elegir('portada_lado', s + i + 2) });
+  const rotada = (i) => ({ gancho: elegir('gancho', s + i), subtitulos: elegir('subtitulos', 3 * s + i), musica: elegir('musica', s + i + 1), ritmo: elegir('ritmo', s + i + 1), largo: elegir('largo', s + i + 2), transicion: elegir('transicion', s + i + 3), portada_luz: elegir('portada_luz', s + i), portada_plano: elegir('portada_plano', s + i + 1), portada_lado: elegir('portada_lado', s + i + 2), portada_estilo: elegir('portada_estilo', 2 * s + i) });
   // el reparto de ganchos es fijo (uno de cada tipo) mientras el estilo del público deje usarlos; los aprendizajes no lo pisan: es lo que se está probando
   // Un gancho que pidió el equipo («en blanco y negro» → mejor) va en las tres. Si no, se reparten los de prueba que el estilo deje usar (sin «directo»: todas llevan gancho);
   // si el estilo no deja ninguno de esos, cualquier otro gancho suyo menos «directo».
@@ -202,6 +205,24 @@ export function marcaParaReceta(marca = {}) {
   return m;
 }
 
+// Una cita de portada solo vale si la persona la dice de verdad en el recorte (se compara sin tildes, mayúsculas ni puntuación).
+const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+export function citaTextual(cita, palabras = []) {
+  const c = norm(cita), n = c.split(' ').filter(Boolean).length;
+  if (n < 3 || n > 14) return '';
+  return ` ${norm(palabras.map((p) => p.texto).join(' '))} `.includes(` ${c} `) ? String(cita).replace(/\s+/g, ' ').trim().slice(0, 90) : '';
+}
+// Los textos de la portada según su estilo. Chango lleva titular de respaldo (si no sale la persona recortada, va el titular).
+export function portadaDeEstilo(estilo, textos = {}, palabras = [], respaldo = '') {
+  const { linea1, linea2 } = lineasDePortada(textos, respaldo);
+  const titulo = { ...(linea1 ? { linea1: linea1.slice(0, 40) } : {}), ...(linea2 ? { linea2: linea2.slice(0, 30) } : {}) };
+  if (estilo === 'pregunta') { const q = String(textos.portada_pregunta || '').replace(/\s+/g, ' ').trim(); return q ? { estilo, frase: q.slice(0, 90) } : { estilo: 'titular', ...titulo }; }
+  if (estilo === 'cita') { const q = citaTextual(textos.portada_cita, palabras); return q ? { estilo, frase: q } : { estilo: 'titular', ...titulo }; }
+  if (estilo === 'limpia') return { estilo };
+  if (estilo === 'placa') return { estilo, ...titulo };
+  return { estilo: 'titular', ...titulo }; // titular, y el respaldo de chango
+}
+
 export function construirReceta({ v, momento, palabras = [], textos, marca = {}, frase }) {
   // tema partido: el gancho «adelanto» solo puede arrancar dentro del primer tramo; lo disponible es la suma de los tramos
   const tramos = Array.isArray(momento.datos?.tramos) && momento.datos.tramos.length > 1 ? momento.datos.tramos : null;
@@ -234,11 +255,11 @@ export function construirReceta({ v, momento, palabras = [], textos, marca = {},
     gancho, subtitulos: v.subtitulos, karaoke: v.karaoke !== false,
     musica: v.musica === 'sin' ? null : { clima: v.musica, volumen: VOLUMEN },
     ritmo: v.ritmo, zoom: false, // sin acercamientos automáticos (el equipo de Posse: «se zumea solo»)
-    largo_s, portada: { segundo_s: r1(largo_s * POS_PORTADA[v.largo]), texto: cartelCorto(textos.portada_texto) || cartelCorto(momento.datos?.tema) || 'Mirá esto' },
+    largo_s, portada: (() => { const texto = cartelCorto(textos.portada_texto) || cartelCorto(momento.datos?.tema) || 'Mirá esto'; return { segundo_s: r1(largo_s * POS_PORTADA[v.largo]), texto, ...portadaDeEstilo(v.portada_estilo, textos, palabras, texto) }; })(),
     explora: v.explora,
     ...(Object.keys(mr).length ? { marca: mr } : {}),
     ...(v.transicion ? { transicion: v.transicion } : {}),
-    variables: { gancho: tipo, subtitulos: v.subtitulos, musica: v.musica, ritmo: v.ritmo, largo: v.largo, ...(v.transicion ? { transicion: v.transicion } : {}), portada_luz: v.portada_luz, portada_plano: v.portada_plano, portada_lado: v.portada_lado, karaoke: v.karaoke !== false ? 'con' : 'sin' },
+    variables: { gancho: tipo, subtitulos: v.subtitulos, musica: v.musica, ritmo: v.ritmo, largo: v.largo, ...(v.transicion ? { transicion: v.transicion } : {}), portada_luz: v.portada_luz, portada_plano: v.portada_plano, portada_lado: v.portada_lado, ...(v.portada_estilo ? { portada_estilo: v.portada_estilo } : {}), karaoke: v.karaoke !== false ? 'con' : 'sin' },
     caption: String(textos.caption || '').trim(), hashtags: textos.hashtags,
   };
 }
@@ -286,16 +307,21 @@ export function crearArmarRecetas({ claude, modelo = MODELOS.textos, portadas = 
 
 // Suma `portada.chango` a las recetas de un momento. Cualquier falla deja las recetas como estaban y anota el motivo en `portada_motivo`.
 async function conPortadaChango({ portadas, recetas, vars, textos, momento, texto, portada, log }) {
-  let res;
+  // solo las versiones con estilo Chango buscan foto y recortan a la persona (lo caro); las otras usan un cuadro del video
+  const idx = recetas.map((_, i) => i).filter((i) => !vars[i].portada_estilo || vars[i].portada_estilo === 'chango');
+  if (!idx.length) return;
+  let res0;
   try {
-    const versiones = recetas.map((r, i) => ({ luz: vars[i].portada_luz, plano: vars[i].portada_plano, lado: vars[i].portada_lado, ...lineasDePortada(textos[i], r.portada.texto) }));
-    res = await portadas.porMomento({ momento, texto, versiones, ctx: portada });
-  } catch (e) { res = recetas.map(() => ({ motivo: e.message })); }
+    const versiones = idx.map((i) => ({ luz: vars[i].portada_luz, plano: vars[i].portada_plano, lado: vars[i].portada_lado, ...lineasDePortada(textos[i], recetas[i].portada.texto) }));
+    res0 = await portadas.porMomento({ momento, texto, versiones, ctx: portada });
+  } catch (e) { res0 = idx.map(() => ({ motivo: e.message })); }
+  const res = recetas.map((_, i) => (idx.includes(i) ? res0?.[idx.indexOf(i)] ?? { motivo: 'sin respuesta' } : null));
   recetas.forEach((r, i) => {
+    if (!idx.includes(i)) return;
     const x = res?.[i];
     if (x?.chango) { r.portada.chango = x.chango; r.variables.portada_luz = x.luz || r.variables.portada_luz; r.variables.portada_plano = x.plano || r.variables.portada_plano; }
     else r.portada_motivo = String(x?.motivo || 'sin respuesta').slice(0, 300);
   });
-  const motivos = recetas.map((r, i) => (r.portada.chango ? '' : `v${i + 1}: ${r.portada_motivo}`)).filter(Boolean);
-  if (motivos.length) log(`[portadas] momento ${momento.id ?? momento.idx ?? '?'} sin portada chango en ${motivos.length} de ${recetas.length}: ${[...new Set(motivos.map((m) => m.replace(/^v\d+: /, '')))].join(' | ')}`);
+  const motivos = idx.map((i) => (recetas[i].portada.chango ? '' : `v${i + 1}: ${recetas[i].portada_motivo}`)).filter(Boolean);
+  if (motivos.length) log(`[portadas] momento ${momento.id ?? momento.idx ?? '?'} sin portada chango en ${motivos.length} de ${idx.length}: ${[...new Set(motivos.map((m) => m.replace(/^v\d+: /, '')))].join(' | ')}`);
 }

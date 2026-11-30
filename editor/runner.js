@@ -21,7 +21,13 @@ import { usoDelTrabajo, resumirUso } from './claude.js';
 // lo que el Estudio no conoce (su esquema es estricto) se saca antes de mandarle la receta
 const META_RECETA = ['explora', 'caption', 'hashtags', 'variables', 'portada_motivo', 'cortes_pedidos'];
 export const paraEstudio = (receta) => Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !META_RECETA.includes(k)));
-const paraAcm = (receta) => Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !['caption', 'hashtags'].includes(k)));
+// a ACM va la receta con el estilo de portada que SALIÓ (si Chango no pudo, se aprende del titular que salió en su lugar)
+const paraAcm = (receta, resultado) => {
+  const r = Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !['caption', 'hashtags'].includes(k)));
+  const salio = resultado?.portada_estilo;
+  if (salio && salio !== 'cuadro' && r.variables?.portada_estilo && r.variables.portada_estilo !== salio) r.variables = { ...r.variables, portada_estilo: salio };
+  return r;
+};
 export const DIAS_ACTUALIDAD = 3;
 // un tema partido viaja al Estudio con sus tramos (se pegan en un solo recorte)
 const tramosDe = (m) => ({ ...(Array.isArray(m.datos?.tramos) && m.datos.tramos.length > 1 ? { tramos: m.datos.tramos } : {}), ...(m.datos?.sin_habla ? { visual: true } : {}) });
@@ -221,7 +227,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
         const archivos = [e.resultado.archivo_local, e.resultado.portada_local].filter(Boolean).map(unArchivo);
         R.edicion(e.id, { revision: { ...(R.ediciones(t.id).find((x) => x.id === e.id)?.revision || {}), ...rev } });
         await acm.edicion({
-          crudo_id: t.reel_id, clip_id: m.clip_id, moment: { inicio_s: m.inicio_s, fin_s: m.fin_s, ...m.datos }, recipe: paraAcm(e.receta),
+          crudo_id: t.reel_id, clip_id: m.clip_id, moment: { inicio_s: m.inicio_s, fin_s: m.fin_s, ...m.datos }, recipe: paraAcm(e.receta, e.resultado),
           edicion_id: e.uuid, caption: rev.caption ?? e.receta?.caption ?? m.datos.caption ?? '', hashtags: rev.hashtags ?? e.receta?.hashtags ?? m.datos.hashtags ?? '',
           file_url: `${publicUrl.replace(/\/+$/, '')}/entregas/${e.resultado.archivo_local}`,
           cover_url: e.resultado.portada_local ? `${publicUrl.replace(/\/+$/, '')}/entregas/${e.resultado.portada_local}` : '',
@@ -267,7 +273,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     R.edicion(nid, { resultado, estado: 'editada', revision: { pedido: String(pedido).slice(0, 2000), rehace_de: e.uuid, entendido } });
     const pub = publicUrl.replace(/\/+$/, '');
     await acm.edicion({
-      crudo_id: t.reel_id, clip_id: m.clip_id, moment: { inicio_s: m.inicio_s, fin_s: m.fin_s, ...m.datos }, recipe: paraAcm(receta),
+      crudo_id: t.reel_id, clip_id: m.clip_id, moment: { inicio_s: m.inicio_s, fin_s: m.fin_s, ...m.datos }, recipe: paraAcm(receta, resultado),
       edicion_id: nueva.uuid, rehace_de: e.uuid, entendido, caption: receta.caption ?? '', hashtags: receta.hashtags ?? '',
       file_url: `${pub}/entregas/${resultado.archivo_local}`, cover_url: resultado.portada_local ? `${pub}/entregas/${resultado.portada_local}` : '',
       duration: res.duracion_s, review: 'pendiente', // lo que pidió una persona lo vuelve a mirar una persona

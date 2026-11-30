@@ -526,9 +526,12 @@ function clipCtx(c) {
 // 👍/👎 a la portada de una versión; si la hizo con una foto de referencia, la muestra con su fuente y licencia
 function portadaBlock(r0) {
   let rc = r0.recipe; if (typeof rc === 'string') { try { rc = JSON.parse(rc); } catch { rc = null; } }
-  const r = { ...r0, recipe: rc }, ref = r.recipe?.portada?.chango?.referencia, v = r.portada_voto || '';
+  const r = { ...r0, recipe: rc }, v = r.portada_voto || '';
+  const ref = (!rc?.variables?.portada_estilo || rc.variables.portada_estilo === 'chango') ? r.recipe?.portada?.chango?.referencia : null;
   const url = (u) => (/^https?:\/\//i.test(u || '') ? esc(u) : '');
-  const ia = r.recipe?.portada?.chango?.fondo_tipo === 'ia' || ref?.fuente === 'IA';
+  // la etiqueta de IA y la foto de referencia son de la portada Chango; si salió otro estilo (o Chango cayó a su respaldo), no van
+  const changoSalio = !r.recipe?.variables?.portada_estilo || r.recipe.variables.portada_estilo === 'chango';
+  const ia = changoSalio && (r.recipe?.portada?.chango?.fondo_tipo === 'ia' || ref?.fuente === 'IA');
   if (!r.cover && !ref && !ia) return '';
   return `<div class="ap-portada" data-id="${r.id}"><div class="ap-portada-h"><span class="small muted">¿Te gusta la portada?</span>
     <span class="ap-portada-v" role="group" aria-label="Voto a la portada">${[['si', '👍', 'Me gusta'], ['no', '👎', 'No me gusta']].map(([k, e, t]) => `<button type="button" data-act="portada-voto" data-v="${k}" aria-pressed="${v === k}" title="${t}" aria-label="${t}">${e}</button>`).join('')}</span></div>

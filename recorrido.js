@@ -343,6 +343,14 @@ export function recorridoCases(sb) {
       eq([L()[0].wins, L()[0].trials, R().si, R().no, V()], [0, 0, 0, 0, ''], 'sacar el voto deshace todo');
       eq(sb.box.sql("SELECT count(*) n FROM learnings WHERE project_id = ? AND variable = 'gancho'", pid)[0].n, 0, 'el gancho no se aprende acá');
     }],
+    [G('portadas'), 'El voto a una portada que no es Chango aprende su estilo y nada de luz, plano, lado ni foto de referencia', async () => {
+      const { A } = c.por;
+      const receta = JSON.stringify({ variables: { portada_estilo: 'titular', portada_luz: 'calido', portada_plano: 'cerca', portada_lado: 'der' }, portada: { estilo: 'titular', chango: { referencia: { lugar: 'Plaza', imagen_url: 'https://x/otra.jpg', pagina_url: '', fuente: '', licencia: '' } } } });
+      const id = sb.box.write("INSERT INTO reels (project_id, title, file, kind, clip_id, recipe, review, publico) VALUES (?, 'Titular', 'x.mp4', 'listo', 'clip-tit', ?, 'pendiente', '')", A, receta).lastInsertRowid;
+      eq((await api('POST', `/api/reels/${id}/portada`, { voto: 'si' })).status, 200, 'voto');
+      eq(sb.box.sql("SELECT variable, value, wins, trials FROM learnings WHERE project_id = ? AND publico = '' AND variable LIKE 'portada_%'", A).map((x) => [x.variable, x.value, x.wins, x.trials]), [['portada_estilo', 'titular', 1, 1]], 'solo el estilo');
+      eq(sb.box.sql("SELECT count(*) n FROM portada_refs WHERE imagen_url = 'https://x/otra.jpg'")[0].n, 0, 'la foto de referencia no se vota');
+    }],
     [G('portadas'), 'Permisos del voto: general, administrador y editor del proyecto pueden; la sombra y los de otro proyecto no', async () => {
       const { A, B, reel } = c.por;
       for (const [em, role, pr] of [['pa@x.com', 'admin', A], ['pe@x.com', 'editor', A], ['ps@x.com', 'sombra', A], ['pe2@x.com', 'editor', B]])

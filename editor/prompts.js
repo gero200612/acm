@@ -128,6 +128,8 @@ export const HERRAMIENTA_TEXTOS = {
             portada_texto: { type: 'string', description: 'De 1 a 3 palabras (un cartel, no una frase)' },
             portada_linea1: { type: 'string', description: 'Portada estilo Chango en 2 líneas. La PRIMERA es CORTA: de 1 a 3 palabras que preparan el remate (ej.: «¿Y LA», «NADIE HABLA DE», «OTRA VEZ»); nunca una oración larga cortada. Puede ir vacía.' },
             portada_linea2: { type: 'string', description: 'La SEGUNDA, de 1 a 3 palabras, es la idea fuerte y va ENORME (ej.: «707?», «LA CATEDRAL», «SIN COLECTIVOS»); no repite la primera. Juntas se leen como una frase corta (ej.: «¿Y LA» + «707?»).' },
+            portada_pregunta: { type: 'string', description: 'Portada estilo pregunta: una pregunta corta de 2 a 5 palabras, como si un vecino le preguntara algo al dirigente sobre el tema (ej.: «¿VAS A VOLVER?», «¿Y EL HOSPITAL?»). Sin los signos también vale.' },
+            portada_cita: { type: 'string', description: 'Portada estilo cita: una frase que la persona dice TEXTUALMENTE en el recorte, copiada tal cual de lo que se dice (de 4 a 12 palabras, la más fuerte). No la inventes ni la reescribas; si no hay una que sirva, vacío.' },
             frase_gancho: { type: 'integer', description: 'Solo si la versión lleva un adelanto (lo mejor primero): el número de la frase elegida de la lista de frases; 0 si no hay ninguna que sirva' },
           },
           required: ['caption', 'hashtags', 'gancho_texto', 'portada_texto'],

@@ -1055,10 +1055,32 @@ function mundoPortada(o = {}) {
   } };
   return w;
 }
+// las pruebas de Chango piden las 3 versiones con portada Chango (como un público cuyo estilo solo deja Chango)
+const soloChango = (m) => ({ ...m, datos: { ...(m.datos || {}), publico_estilo: { portada_estilo: ['chango'], ...(m.datos?.publico_estilo || {}) } } });
 const armarConPortada = (w, { banco = null, cache = null, env = {}, ctx = { territorio: 'San Isidro, Buenos Aires', nombre: 'Posse', foto_dirigente: 'data:image/jpeg;base64,AAAA', portada_refs: [] }, momento = MOM, log = () => {} } = {}) =>
-  crearArmarRecetas({ claude: w.claude, portadas: crearPortadas({ claude: w.claude, fetchFn: w.fetchFn, env, log, banco, cache, lookup: w.lookup, pedir: w.pedir }), log })({ momento, transcripcion: { palabras: PALABRAS }, aprendizajes: [], portada: ctx });
+  crearArmarRecetas({ claude: w.claude, portadas: crearPortadas({ claude: w.claude, fetchFn: w.fetchFn, env, log, banco, cache, lookup: w.lookup, pedir: w.pedir }), log })({ momento: soloChango(momento), transcripcion: { palabras: PALABRAS }, aprendizajes: [], portada: ctx });
 
 casos.push(
+  ['Portadas', 'Estilos de portada: 6 opciones repartidas entre versiones y momentos; solo las Chango buscan foto; la cita tiene que ser textual (si no, va titular) y la pregunta lleva su frase', async () => {
+    eq(OPCIONES.portada_estilo, ['chango', 'titular', 'pregunta', 'cita', 'placa', 'limpia'], 'opciones');
+    const vistos = new Set();
+    for (let s = 0; s < 4; s++) { const e = elegirVariables({ semilla: s }).map((v) => v.portada_estilo); eq(new Set(e).size, 3, `semilla ${s}: las 3 versiones con estilos distintos`); e.forEach((x) => vistos.add(x)); }
+    eq(vistos.size, 6, 'entre momentos aparecen los 6');
+    eq(elegirVariables({ semilla: 0, estilo: { portada_estilo: ['titular'] } }).map((v) => v.portada_estilo), ['titular', 'titular', 'titular'], 'el estilo del público lo limita');
+    const { citaTextual, portadaDeEstilo } = await import('./recetas.js');
+    const pal = 'la vocación de seguir colaborando, está siempre.'.split(' ').map((texto) => ({ texto }));
+    yes(citaTextual('La vocación de seguir colaborando, está siempre', pal), 'una cita que se dice vale');
+    eq(citaTextual('la vocación nunca se termina jamás', pal), '', 'una cita inventada no');
+    eq(portadaDeEstilo('cita', { portada_cita: 'algo que nunca dijo nadie acá' }, pal, 'X').estilo, 'titular', 'cita inventada: titular');
+    eq(portadaDeEstilo('pregunta', { portada_pregunta: '¿Vas a volver?' }, pal, 'X'), { estilo: 'pregunta', frase: '¿Vas a volver?' }, 'pregunta');
+    eq(portadaDeEstilo('limpia', {}, pal, 'X'), { estilo: 'limpia' }, 'limpia sin texto');
+    // con portadas: solo las versiones Chango le piden fondo al módulo
+    let pedidas = null;
+    const w = { porMomento: async ({ versiones }) => { pedidas = versiones.length; return versiones.map(() => ({ motivo: 'prueba' })); } };
+    const rs = await crearArmarRecetas({ claude: claudeFalso(), portadas: w, log: () => {} })({ momento: MOM, transcripcion: { palabras: PALABRAS }, aprendizajes: [] });
+    eq([pedidas, rs.map((r) => r.variables.portada_estilo)], [1, ['chango', 'titular', 'pregunta']], 'semilla 0: una sola versión Chango');
+    eq(rs[0].portada.estilo, 'titular', 'Chango lleva titular de respaldo');
+  }],
   ['Portadas', 'portada_luz, portada_plano y portada_lado distintos en las 3 versiones sin aprendizaje, y tiradas a la ganadora con aprendizaje', () => {
     for (let k = 0; k < 30; k++) for (const d of ['portada_luz', 'portada_plano', 'portada_lado']) eq(new Set(elegirVariables({ semilla: k }).map((v) => v[d])).size, 3, `${d} distinto en las 3 (semilla ${k})`);
     eq(OPCIONES.portada_luz, ['calido', 'neutro', 'frio', 'noche'], 'valores de la luz (tinte)'); eq(OPCIONES.portada_lado, ['izq', 'der', 'centro'], 'valores del lado');
@@ -1194,7 +1216,7 @@ casos.push(
     eq(fa.filter((r) => r.portada.chango).length, 2, 'una versión sin fondo, las otras 2 con');
     yes(fa.find((r) => !r.portada.chango).portada_motivo.startsWith('fal: fal respondió 500'), 'motivo de fal');
     const w6 = { porMomento: async () => { throw new Error('explotó'); } };
-    const ex = await crearArmarRecetas({ claude: claudeFalso(), portadas: w6, log: () => {} })({ momento: MOM, transcripcion: { palabras: PALABRAS }, aprendizajes: [] });
+    const ex = await crearArmarRecetas({ claude: claudeFalso(), portadas: w6, log: () => {} })({ momento: soloChango(MOM), transcripcion: { palabras: PALABRAS }, aprendizajes: [] });
     yes(ex.length === 3 && ex.every((r) => !r.portada.chango && r.portada_motivo === 'explotó'), 'una excepción del módulo tampoco frena');
   }],
   ['Portadas', 'ACM → editor: el contexto trae territorio, nombre, foto del dirigente y portada_refs', async () => {

@@ -9,7 +9,9 @@ export const MIN_TRIALS_ESTILO = 12; // un estilo (gancho, subtítulos…) reci�
 export const Z_WILSON = 1;          // cota inferior de Wilson (z = 1): con pocos datos, una tasa alta no alcanza para ganarle a una medida con muchos
 export const OWNER_WEIGHT = 3;      // la opinión del dueño pesa 3×
 // de la portada: se aprenden con el 👍/👎 a la portada (no con aprobar o rechazar el video), por eso no están en VARIABLES
-export const PORTADA_VARS = ['portada_luz', 'portada_plano', 'portada_lado'];
+export const PORTADA_VARS = ['portada_estilo', 'portada_luz', 'portada_plano', 'portada_lado'];
+// la luz, el plano y el lado solo existen en la portada Chango: en las otras no se aprenden
+export const PORTADA_VARS_CHANGO = ['portada_luz', 'portada_plano', 'portada_lado'];
 export const VARIABLES = ['gancho', 'subtitulos', 'musica', 'ritmo', 'largo', 'transicion', 'karaoke'];
 const MODEL = process.env.ACM_MEMORY_MODEL || 'claude-sonnet-5-5';
 
