@@ -740,7 +740,9 @@ function resumenView() {
 }
 
 function cuentasView() {
-  const A = state.accounts;
+  // las cuentas de prueba aisladas van aparte (solo las trae el servidor para los administradores generales)
+  const PRUEBA = state.accounts.filter((a) => a.aislada);
+  const A = state.accounts.filter((a) => !a.aislada);
   const live = A.filter((a) => a.status === 'conectada').length;
   const side = `<aside class="ac-side">
     <section class="card"><div class="card-head"><h2 class="h2">Agregar cuenta</h2></div>
@@ -751,8 +753,7 @@ function cuentasView() {
       <div class="ac-tot"><div><b>${live}</b><span>conectadas</span></div><div><b>${A.filter((a) => a.status === 'error').length}</b><span>con error</span></div><div><b>${fmtK(A.reduce((x, a) => x + (a.connected_as ? a.followers : 0), 0))}</b><span>seguidores</span></div></div></section>
     <p class="note"><b>Cómo se conecta:</b> cada cuenta entra por la vía oficial de su red, con el permiso de su dueño; ACM nunca guarda contraseñas. Los tokens quedan cifrados en el servidor y no se vuelven a mostrar.</p>
   </aside>`;
-  const table = A.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>Cuenta</th>${state.project.publicos?.length ? '<th>Público</th>' : ''}<th class="r">Seguidores</th><th>Conexión</th><th>Última prueba</th><th></th></tr></thead><tbody>
-  ${A.map((a) => `<tr data-id="${a.id}">
+  const fila = (a) => `<tr data-id="${a.id}">
     <td>${a.network === 'tiktok' && a.status === 'conectada'
       ? `<button class="handle handle-btn" data-act="tt-videos" title="Ver los videos de la cuenta">${netBadge(a.network)}<div>${esc(accName(a))}<small>${NETS[a.network].name} · ver videos</small></div></button>`
       : `<div class="handle">${netBadge(a.network)}<div class="${a.connected_as ? '' : 'muted'}">${esc(accName(a))}<small>${NETS[a.network].name}</small></div></div>`}</td>
@@ -762,9 +763,15 @@ function cuentasView() {
     <td class="small muted">${a.last_checked_at ? new Date(a.last_checked_at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
     <td class="r nowrap"><button class="btn sm ${a.status === 'conectada' ? '' : 'primary'}" data-act="connect-account">${a.status === 'conectada' ? 'Ver conexión' : 'Conectar'}</button>
       <button class="icon-btn" data-act="pause-account" title="${a.status === 'pausada' ? 'Reanudar' : 'Pausar'}">${icon(a.status === 'pausada' ? 'play' : 'pause', 16)}</button><button class="icon-btn danger" data-act="del-account" title="Borrar">${icon('trash', 16)}</button></td>
-  </tr>`).join('')}
-  </tbody></table></div>` : `<div class="empty"><h2 class="h2">Sin cuentas todavía</h2><p>Elegí una red a la derecha para agregar la primera.</p></div>`;
-  return `<div class="ac"><section class="card ac-main"><div class="card-head"><div><h2 class="h2">Cuentas</h2><p class="small muted">${live} de ${A.length} conectadas</p></div></div>${table}</section>${side}</div>`;
+  </tr>`;
+  const tabla = (L, conPublico) => `<div class="table-wrap"><table class="list"><thead><tr><th>Cuenta</th>${conPublico ? '<th>Público</th>' : ''}<th class="r">Seguidores</th><th>Conexión</th><th>Última prueba</th><th></th></tr></thead><tbody>${L.map(fila).join('')}</tbody></table></div>`;
+  const table = A.length ? tabla(A, state.project.publicos?.length) : `<div class="empty"><h2 class="h2">Sin cuentas todavía</h2><p>Elegí una red a la derecha para agregar la primera.</p></div>`;
+  // Cuentas de prueba aisladas: solo administradores generales
+  const prueba = isGeneral() ? `<section class="card ac-prueba"><div class="card-head"><div><h2 class="h2">Cuentas de prueba aisladas</h2>
+      <p class="small muted">Solo las ven los administradores generales. Se conectan solo con el permiso de su página (ACM no las suma a ningún portfolio comercial), nunca entran en la pauta ni en promociones, no aparecen en los links del dirigente y publican como mucho 1 video por día.</p></div></div>
+    <div class="ac-add ac-add-row">${Object.entries(NETS).map(([k, n]) => `<button data-act="add-net-prueba" data-net="${k}">${netBadge(k)}<span class="n">${n.name}</span>${icon('plus', 16)}</button>`).join('')}</div>
+    ${PRUEBA.length ? tabla(PRUEBA, false) : '<p class="small muted" style="margin-top:10px">Todavía no hay cuentas de prueba.</p>'}</section>` : '';
+  return `<div class="ac"><div class="ac-col"><section class="card ac-main"><div class="card-head"><div><h2 class="h2">Cuentas</h2><p class="small muted">${live} de ${A.length} conectadas</p></div></div>${table}</section>${prueba}</div>${side}</div>`;
 }
 
 const tactil = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
@@ -2640,6 +2647,7 @@ document.addEventListener('click', async (e) => {
       case 'user-del': { const u = state.users.find((x) => x.id === Number(el.closest('[data-uid]').dataset.uid)); if (await confirmBox('Borrar usuario', `${esc(u.name)} ya no va a poder entrar a ACM.`)) { await api(`/api/users/${u.id}`, { method: 'DELETE' }); toast('Usuario borrado'); render(); } break; }
       case 'new-account': addAccountDialog(); break;
       case 'add-net': { const acc = await api(`/api/projects/${state.project.id}/accounts`, { method: 'POST', body: { network: el.dataset.net } }); await render(); connectPanel(acc); break; }
+      case 'add-net-prueba': { const acc = await api(`/api/projects/${state.project.id}/accounts`, { method: 'POST', body: { network: el.dataset.net, aislada: true } }); await render(); connectPanel(acc); break; }
       case 'cal-prev': case 'cal-next': case 'cal-today': {
         if (state.calMode === 'semana') {
           const t = new Date(); t.setHours(0, 0, 0, 0); t.setDate(t.getDate() - ((t.getDay() + 6) % 7));

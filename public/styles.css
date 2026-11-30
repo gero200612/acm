@@ -593,6 +593,10 @@ dialog.wide:has(.ttv-grid) { width: min(860px, calc(100vw - 32px)); }
 .ac-add button .n { flex: 1; min-width: 0; text-align: left; } /* solo el nombre se estira: el ícono queda cuadrado */
 .ac-add button svg:last-child { color: var(--muted); }
 .ac-add button:hover { border-color: var(--blue); }
+.ac-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ac-add.ac-add-row { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; }
+.ac-prueba { border-style: dashed; }
+@media (max-width: 760px) { .ac-add.ac-add-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ac-nets { display: flex; flex-direction: column; gap: 10px; }
 .ac-nets > div { display: grid; grid-template-columns: 28px 80px 1fr 40px; align-items: center; gap: 10px; font-size: 14px; }
 .ac-nets .bar { height: 8px; background: var(--line-2); border-radius: 4px; overflow: hidden; }

@@ -179,6 +179,10 @@ db.exec('CREATE TABLE IF NOT EXISTS padron (project_id INTEGER NOT NULL REFERENC
 db.exec('CREATE INDEX IF NOT EXISTS padron_project ON padron(project_id)');
 for (const [c, def] of [['creds', "TEXT DEFAULT ''"], ['connected_as', "TEXT DEFAULT ''"], ['last_error', "TEXT DEFAULT ''"], ['last_checked_at', "TEXT DEFAULT ''"]])
   if (!cols('accounts').includes(c)) db.exec(`ALTER TABLE accounts ADD COLUMN ${c} ${def}`);
+// cuenta de prueba aislada (solo administradores generales): se conecta solo con el permiso de su página (ACM nunca la suma a un
+// portfolio comercial), nunca entra en la pauta (ni campañas ni promociones) y publica como mucho AISLADA_POR_DIA video por día
+if (!cols('accounts').includes('aislada')) db.exec('ALTER TABLE accounts ADD COLUMN aislada INTEGER NOT NULL DEFAULT 0');
+const AISLADA_POR_DIA = 1;
 
 const all = (sql, ...p) => db.prepare(sql).all(...p);
 const get = (sql, ...p) => db.prepare(sql).get(...p);
@@ -193,6 +197,7 @@ const hasGenerals = () => !!get("SELECT 1 FROM users WHERE role = 'general' LIMI
 const userOf = (req) => { const u = userFromSession(db, session.read(cookie(req).acm)); return u && u.id === 0 && hasGenerals() ? null : u; };
 const authed = (req) => !!userOf(req);
 // sesión + permiso: niega todo lo que no esté permitido para el rol (y lo de otros proyectos)
+const esGeneral = (u) => u?.role === 'general';
 function requireAuth(req, res, next) {
   const user = req.user || userOf(req);
   const no = permit(db, user, req.method, req.originalUrl.split('?')[0], req.body);
@@ -430,6 +435,12 @@ async function sendRedo(reel, pedido) {
 
 app.use('/api', requireAuth);
 mountUsers(app, { db });
+// una cuenta de prueba aislada no existe para quien no es administrador general (ni verla, ni tocarla, ni sus videos)
+app.use(/^\/api\/accounts\/(\d+)(?:\/|$)/, (req, res, next) => {
+  const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/)?.[1]);
+  if (!esGeneral(req.user) && get('SELECT aislada FROM accounts WHERE id = ?', id)?.aislada) return res.status(404).json({ error: 'No existe' });
+  next();
+});
 
 // links para compartir sin cuenta (el dirigente aprueba desde el celular): gestión con sesión; /s y /pub, públicas con el token
 initShare(db);
@@ -832,7 +843,8 @@ app.delete('/api/projects/:id/padron', (req, res) => {
 
 // cuentas
 app.get('/api/projects/:id/accounts', (req, res) => {
-  const L = all('SELECT * FROM accounts WHERE project_id = ? ORDER BY network, created_at', req.params.id).map(accountOut);
+  // las cuentas de prueba aisladas solo las ven los administradores generales
+  const L = all(`SELECT * FROM accounts WHERE project_id = ? ${esGeneral(req.user) ? '' : 'AND aislada = 0'} ORDER BY network, created_at`, req.params.id).map(accountOut);
   // la sombra (equipo de contenido) ve el calendario: de cada cuenta solo la red y el nombre, sin seguidores ni datos de conexión
   res.json(isContent(req.user) ? L.map((a) => ({ id: a.id, project_id: a.project_id, network: a.network, handle: a.handle, connected_as: a.connected_as, status: a.status, followers: 0 })) : L);
 });
@@ -840,8 +852,11 @@ app.post('/api/projects/:id/accounts', (req, res) => {
   const b = pick(req.body || {}, A_FIELDS);
   if (!NETWORKS.includes(b.network)) return res.status(400).json({ error: 'Falta la red' });
   // el nombre de la cuenta lo trae la conexión
-  const r = run("INSERT INTO accounts (project_id, network, handle, kind, status, posts_per_day) VALUES (?, ?, '', 'secundaria', 'pendiente', ?)",
-    req.params.id, b.network, Number(b.posts_per_day) || 3);
+  const aislada = req.body?.aislada === true;
+  if (aislada && !esGeneral(req.user)) return res.status(403).json({ error: 'Las cuentas de prueba aisladas las conecta un administrador general' });
+  if (aislada && !['instagram', 'facebook', 'tiktok', 'youtube'].includes(b.network)) return res.status(400).json({ error: 'Red inválida' });
+  const r = run("INSERT INTO accounts (project_id, network, handle, kind, status, posts_per_day, aislada) VALUES (?, ?, '', ?, 'pendiente', ?, ?)",
+    req.params.id, b.network, aislada ? 'prueba' : 'secundaria', aislada ? AISLADA_POR_DIA : Number(b.posts_per_day) || 3, aislada ? 1 : 0);
   res.json(accountOut(get('SELECT * FROM accounts WHERE id = ?', r.lastInsertRowid)));
 });
 app.put('/api/accounts/:id', (req, res) => {
@@ -855,6 +870,8 @@ app.put('/api/accounts/:id', (req, res) => {
     if (k && !publicosDe(a.project_id).some((x) => x.clave === k)) return res.status(400).json({ error: 'Ese público no está en el proyecto: cargalo en Ajustes' });
     data.publico = k;
   }
+  if (a.aislada && data.posts_per_day !== undefined) data.posts_per_day = Math.min(AISLADA_POR_DIA, Math.max(0, Number(data.posts_per_day) || 0)); // la de prueba no publica más
+  delete data.aislada; delete data.kind;
   if (req.body?.status === 'pausada') data.status = 'pausada';
   if (req.body?.status === 'activa' && a.status === 'pausada') data.status = a.connected_as ? 'conectada' : 'pendiente';
   update('accounts', a.id, data);
@@ -1190,7 +1207,7 @@ app.get('/api/projects/:id/posts', (req, res) => {
   const L = all(`
   SELECT p.*, r.title AS reel_title, r.file AS reel_file, r.preview AS reel_preview, r.cover AS reel_cover, a.network, a.handle, a.connected_as
   FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
-  WHERE p.project_id = ? ORDER BY p.scheduled_at`, req.params.id);
+  WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} ORDER BY p.scheduled_at`, req.params.id); // lo de una cuenta de prueba aislada, solo los generales
   res.json(isContent(req.user) ? L.map((x) => Object.fromEntries(SOMBRA_POST.map((k) => [k, x[k]]))) : L);
 });
 app.post('/api/projects/:id/posts', (req, res) => {
@@ -1478,9 +1495,9 @@ app.post('/api/projects/:id/ads/campaign', demoGuard, async (req, res) => {
   const to = [pa.end_date, p.propaganda_until, p.election_date].filter(Boolean).sort()[0];
   if (!to || to < from) return res.status(400).json({ error: 'Revisá las fechas de la pauta.' });
   const { perWeek } = pautaNumbers({ budget: pa.budget, from, to, padron: p.padron, contacts: p.padron_contacts });
-  const ig = all("SELECT creds FROM accounts WHERE project_id = ? AND network = 'instagram' AND status = 'conectada'", p.id).map((a) => vault.open(a.creds))[0] || {};
+  const ig = all("SELECT creds FROM accounts WHERE project_id = ? AND network = 'instagram' AND status = 'conectada' AND aislada = 0", p.id).map((a) => vault.open(a.creds))[0] || {};
   const media = all(`SELECT DISTINCT po.external_id AS id, r.title FROM posts po JOIN reels r ON r.id = po.reel_id JOIN accounts a ON a.id = po.account_id
-    WHERE po.project_id = ? AND a.network = 'instagram' AND po.status = 'publicado' AND po.external_id != '' GROUP BY po.reel_id`, p.id);
+    WHERE po.project_id = ? AND a.network = 'instagram' AND a.aislada = 0 AND po.status = 'publicado' AND po.external_id != '' GROUP BY po.reel_id`, p.id);
   try {
     const c = { ...vault.open(p.ads_creds), pageId: ig.pageId, instagramId: ig.instagramBusinessId };
     const startNow = from === today ? new Date(Date.now() + 15 * 6e4).toISOString() : `${from}T00:00:00-03:00`;
@@ -1584,6 +1601,7 @@ function campData(p, b, self = null) {
   if (b.accounts !== undefined) {
     const ids = [...new Set((b.accounts || []).map(Number))];
     if (ids.some((i) => !get('SELECT 1 FROM accounts WHERE id = ? AND project_id = ?', i, p.id))) throw new Error('Hay cuentas que no son de este proyecto');
+    if (ids.some((i) => get('SELECT aislada FROM accounts WHERE id = ?', i)?.aislada)) throw new Error('Una cuenta de prueba aislada no puede entrar en una campaña de pauta');
     d.accounts = JSON.stringify(ids);
   }
   if (b.reels !== undefined) {
@@ -1627,10 +1645,10 @@ app.post('/api/campaigns/:id/meta', async (req, res) => {
   const to = c.end_date || [p.propaganda_until, p.election_date].filter(Boolean).sort()[0];
   if (!to || to < from) return res.status(400).json({ error: 'Revisá las fechas de la campaña.' });
   const accs = J(c.accounts), reels = J(c.reels);
-  const igRows = all("SELECT id, creds FROM accounts WHERE project_id = ? AND network = 'instagram' AND status = 'conectada'", p.id).filter((a) => !accs.length || accs.includes(a.id));
+  const igRows = all("SELECT id, creds FROM accounts WHERE project_id = ? AND network = 'instagram' AND status = 'conectada' AND aislada = 0", p.id).filter((a) => !accs.length || accs.includes(a.id));
   const ig = igRows.map((a) => vault.open(a.creds))[0] || {};
   const media = all(`SELECT po.external_id AS id, r.title, po.reel_id, po.account_id FROM posts po JOIN reels r ON r.id = po.reel_id JOIN accounts a ON a.id = po.account_id
-    WHERE po.project_id = ? AND a.network = 'instagram' AND po.status = 'publicado' AND po.external_id != ''`, p.id)
+    WHERE po.project_id = ? AND a.network = 'instagram' AND a.aislada = 0 AND po.status = 'publicado' AND po.external_id != ''`, p.id)
     .filter((m) => (!reels.length || reels.includes(m.reel_id)) && (!accs.length || accs.includes(m.account_id)))
     .filter((m, i, A) => A.findIndex((x) => x.reel_id === m.reel_id) === i); // un anuncio por reel aunque se haya publicado dos veces
   const { perWeek } = pautaNumbers({ budget: c.budget, from, to, padron: p.padron, contacts: p.padron_contacts });

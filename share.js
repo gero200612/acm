@@ -87,7 +87,7 @@ export function mountShare(app, d) {
     if (!p) return res.status(404).end();
     const posts = all(`SELECT p.id, p.scheduled_at, p.status, p.external_url, a.network, a.handle, a.connected_as, r.title
       FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
-      WHERE p.project_id = ? AND p.scheduled_at >= datetime('now', '-30 days') ORDER BY p.scheduled_at LIMIT 2000`, p.id);
+      WHERE p.project_id = ? AND a.aislada = 0 AND p.scheduled_at >= datetime('now', '-30 days') ORDER BY p.scheduled_at LIMIT 2000`, p.id);
     const tz = d.tz || 'America/Argentina/Buenos_Aires';
     const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ACM//Agentic Campaign Manager//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -145,14 +145,14 @@ export function mountShare(app, d) {
     }));
     const upcoming = l.calendar ? all(`SELECT p.id, p.scheduled_at, p.status, a.network, a.handle, a.connected_as, r.title
       FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
-      WHERE p.project_id = ? AND p.scheduled_at >= datetime('now', '-1 day') AND p.status IN ('programado', 'publicado', 'publicando') ORDER BY p.scheduled_at LIMIT 200`, p.id) : [];
+      WHERE p.project_id = ? AND a.aislada = 0 AND p.scheduled_at >= datetime('now', '-1 day') AND p.status IN ('programado', 'publicado', 'publicando') ORDER BY p.scheduled_at LIMIT 200`, p.id) : [];
     // Informe de los últimos 30 días: lo publicado, las vistas (la última medición de cada publicación) y lo que mejor anduvo.
     let report = null;
     if (l.report) {
       const pub = all(`SELECT p.id, p.published_at, p.scheduled_at, p.external_url, a.network, r.title, COALESCE(m.views, m.reach, 0) AS views, COALESCE(m.likes, 0) AS likes
         FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
         LEFT JOIN post_metrics m ON m.id = (SELECT max(id) FROM post_metrics WHERE post_id = p.id)
-        WHERE p.project_id = ? AND p.status = 'publicado' AND COALESCE(p.published_at, p.scheduled_at) >= datetime('now', '-30 days')`, p.id);
+        WHERE p.project_id = ? AND a.aislada = 0 AND p.status = 'publicado' AND COALESCE(p.published_at, p.scheduled_at) >= datetime('now', '-30 days')`, p.id);
       const byNet = {};
       for (const x of pub) { const n = (byNet[x.network] ||= { posts: 0, views: 0 }); n.posts++; n.views += x.views; }
       report = {
@@ -200,6 +200,7 @@ export function mountShare(app, d) {
     res.json({ ok: true, voto: voto || '' });
   });
 
+  // (las cuentas de prueba aisladas no aparecen en el calendario, el informe ni el .ics: son solo de los administradores generales)
   // Los videos de un link: solo archivos de reels (o la foto) de SU proyecto.
   app.get('/s/:token/media/:file', (req, res, next) => {
     const l = get("SELECT * FROM share_links WHERE token = ? AND revoked_at = ''", String(req.params.token || ''));

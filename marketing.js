@@ -216,8 +216,10 @@ async function cycle(db, projectId, adapters, nowStr, today) {
   // una fila 'huerfana' ya se avisó: no bloquea el post para siempre
   const ever = new Set(all.filter((r) => r.status !== 'huerfana').map((r) => r.post_id));
   const rejected = new Set(db.prepare("SELECT target FROM decisions WHERE project_id = ? AND kind = 'rechazo'").all(projectId).map((r) => r.target));
+  // lo publicado en una cuenta de prueba aislada nunca se promociona (las bases viejas y las de prueba pueden no tener la columna)
+  const conAislada = db.prepare('PRAGMA table_info(accounts)').all().some((c) => c.name === 'aislada');
   const cands = db.prepare(`SELECT po.id, po.external_id, po.network_video_id, po.published_at, a.network FROM posts po JOIN accounts a ON a.id = po.account_id
-    WHERE po.project_id = ? AND po.status = 'publicado' AND po.external_id != '' ORDER BY po.id`).all(projectId)
+    WHERE po.project_id = ? AND po.status = 'publicado' AND po.external_id != '' ${conAislada ? 'AND a.aislada = 0' : ''} ORDER BY po.id`).all(projectId)
     .map((c) => ({ ...c, net: adNetworkOf(c.network) }))
     // TikTok necesita el ID del video (el external_id es el publish_id): sin él no ocupa lugar y se sigue con el próximo
     .filter((c) => c.network !== 'tiktok' || c.network_video_id)

@@ -182,6 +182,28 @@ export function recorridoCases(sb) {
       const gen = (await api('GET', '/api/users')).j.find((x) => x.email === 'g1@x.com');
       eq((await u('DELETE', `/api/users/${gen.id}`)).status, 404, 'borrar un general');
     }],
+    [G('roles'), 'Cuentas de prueba aisladas: solo un general las crea y las ve; publican 1 por día; no entran en campañas ni en promociones; el admin, el editor y el link del dirigente no las ven', async () => {
+      const ais = await api('POST', `/api/projects/${c.p}/accounts`, { network: 'instagram', aislada: true, posts_per_day: 5 });
+      eq([ais.status, ais.j.aislada, ais.j.posts_per_day, ais.j.kind], [200, 1, 1, 'prueba'], 'la crea un general, con 1 por día');
+      eq((await api('PUT', `/api/accounts/${ais.j.id}`, { posts_per_day: 4, aislada: 0 })).j.posts_per_day, 1, 'no se le sube el tope ni se le saca lo aislada');
+      eq(sb.box.sql('SELECT aislada FROM accounts WHERE id = ?', ais.j.id)[0].aislada, 1, 'sigue aislada');
+      yes((await api('GET', `/api/projects/${c.p}/accounts`)).j.some((a) => a.id === ais.j.id), 'el general la ve');
+      const reel = sb.box.write("INSERT INTO reels (project_id, title, file, kind, review, duration, width, height) VALUES (?, 'P', 'p.mp4', 'listo', 'aprobado', 10, 1080, 1920)", c.p).lastInsertRowid;
+      sb.box.write("INSERT INTO posts (project_id, reel_id, account_id, scheduled_at, status) VALUES (?, ?, ?, '2030-01-01 10:00', 'programado')", c.p, reel, ais.j.id);
+      const adm = await sb.box.client('adm@x.com', 'clave-segura-1'), edi = await sb.box.client('edi@x.com', 'clave-segura-1');
+      eq((await adm('GET', `/api/projects/${c.p}/accounts`)).j.some((a) => a.id === ais.j.id), false, 'el admin no la ve');
+      eq((await adm('GET', `/api/projects/${c.p}/posts`)).j.some((x) => x.account_id === ais.j.id), false, 'ni sus publicaciones');
+      eq((await adm('PUT', `/api/accounts/${ais.j.id}`, { status: 'pausada' })).status, 404, 'ni la toca');
+      eq((await adm('POST', `/api/projects/${c.p}/accounts`, { network: 'facebook', aislada: true })).status, 403, 'el admin no crea aisladas');
+      eq((await edi('POST', `/api/projects/${c.p}/accounts`, { network: 'facebook', aislada: true })).status, 403, 'el editor tampoco');
+      const camp = await api('POST', `/api/projects/${c.p}/campaigns`, { name: 'Prueba', budget: 1, accounts: [ais.j.id] });
+      yes(camp.status === 400 && /aislada/.test(camp.j.error), `no entra en una campaña: ${camp.j?.error}`);
+      const rev = (await api('POST', `/api/projects/${c.p}/shares`, { can: 'ver', calendar: true })).j.path.split('/')[2];
+      const g = await als.exit(async () => (await fetch(sb.box.base + `/pub/share/${rev}`)).json());
+      eq((g.upcoming || []).some((x) => x.id && sb.box.sql('SELECT account_id FROM posts WHERE id = ?', x.id)[0]?.account_id === ais.j.id), false, 'el link del dirigente no la muestra');
+      eq((await api('DELETE', `/api/accounts/${ais.j.id}`)).status, 200, 'se borra');
+      sb.box.write('DELETE FROM posts WHERE reel_id = ?', reel); sb.box.write('DELETE FROM reels WHERE id = ?', reel); // no dejar nada para los casos que siguen
+    }],
     [G('roles'), 'Sombra: sube crudos (aunque pida «listo») y ve el calendario; no aprueba ni ve números, conexiones ni otro proyecto', async () => {
       const u = await sb.box.client('som@x.com', 'clave-segura-1');
       const ps = (await u('GET', '/api/projects')).j;
