@@ -34,7 +34,10 @@ export function crearEditor({ token, db, estudio, acm, publicUrl, dir, dirFondos
     const b = req.body || {};
     if (!String(b.edicion_id || '').trim() || !String(b.pedido || '').trim()) return res.status(400).json({ error: 'Faltan edicion_id o pedido' });
     if (b.url && !/^https?:\/\//.test(String(b.url))) return res.status(400).json({ error: 'La url del crudo no es válida' });
-    const ok = runner.pedirRehacer({ edicion_id: String(b.edicion_id), pedido: String(b.pedido).slice(0, 2000), url: b.url ? String(b.url) : '' });
+    // comentarios que la persona dejó en segundos exactos de esa versión (segundos del video que vio)
+    const comentarios = (Array.isArray(b.comentarios) ? b.comentarios : []).slice(0, 30)
+      .map((c) => ({ segundo: Number(c?.segundo), texto: String(c?.texto || '').trim().slice(0, 600) })).filter((c) => Number.isFinite(c.segundo) && c.segundo >= 0 && c.texto);
+    const ok = runner.pedirRehacer({ edicion_id: String(b.edicion_id), pedido: String(b.pedido).slice(0, 2000), url: b.url ? String(b.url) : '', comentarios });
     if (!ok) return res.status(404).json({ error: 'No encuentro esa edición en el editor' });
     res.status(202).json({ ok: true });
   });

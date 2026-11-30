@@ -13,13 +13,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { repo, TERMINALES } from './db.js';
 import { corregirReceta as corregirPorDefecto } from './analista.js';
-import { ajustePorPalabras, aplicarAjuste } from './ajuste.js';
+import { crearAjustar } from './ajuste.js';
 import { notasDe } from './mirar.js';
 import { rangosDelPedido, ganchoDelPedido } from './pedido.js';
 import { usoDelTrabajo, resumirUso } from './claude.js';
 
 // lo que el Estudio no conoce (su esquema es estricto) se saca antes de mandarle la receta
-const META_RECETA = ['explora', 'caption', 'hashtags', 'variables', 'portada_motivo'];
+const META_RECETA = ['explora', 'caption', 'hashtags', 'variables', 'portada_motivo', 'cortes_pedidos'];
 export const paraEstudio = (receta) => Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !META_RECETA.includes(k)));
 const paraAcm = (receta) => Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !['caption', 'hashtags'].includes(k)));
 export const DIAS_ACTUALIDAD = 3;
@@ -34,7 +34,14 @@ function aireFinal(fin, todas = [], duracion = 0) {
   const tope = Math.min(sig - 0.05, Number(duracion) > 0 ? Number(duracion) : Infinity, fin + AIRE_FINAL_S);
   return Math.round(Math.max(fin, tope) * 1000) / 1000;
 }
-const pedidoEdicion = (url, palabras, m, receta, todas = [], duracion = 0) => {
+// los tramos que una persona pidió cortar («del 0:10 al 0:15 sacá esa parte», en segundos del crudo): sus palabras no van, y el hueco
+// que queda lo saca el Estudio como cualquier pausa
+const sinCortados = (palabras, receta) => {
+  const c = Array.isArray(receta?.cortes_pedidos) ? receta.cortes_pedidos : [];
+  return c.length ? palabras.filter((p) => !c.some((x) => (p.inicio_s + p.fin_s) / 2 >= x.desde_s && (p.inicio_s + p.fin_s) / 2 <= x.hasta_s)) : palabras;
+};
+const pedidoEdicion = (url, palabras0, m, receta, todas = [], duracion = 0) => {
+  const palabras = sinCortados(palabras0, receta);
   const habla = !m.datos?.sin_habla, fin = habla ? aireFinal(m.fin_s, todas, duracion) : m.fin_s, tr = tramosDe(m);
   if (habla && tr.tramos) tr.tramos = tr.tramos.map((x, i, a) => (i === a.length - 1 ? { ...x, fin_s: aireFinal(x.fin_s, todas, duracion) } : x));
   return { url, ...(palabras.length || !m.datos?.sin_habla ? { palabras } : {}), inicio_s: m.inicio_s, fin_s: fin, receta: paraEstudio(receta), ...tr };
@@ -48,7 +55,7 @@ export const rellenos = {
 };
 const MAX_RECETAS = 3;
 
-export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomentos = rellenos.elegirMomentos, armarRecetas = rellenos.armarRecetas, revisar = rellenos.revisar, corregirReceta = corregirPorDefecto, ajustar = async ({ receta, pedido, momento }) => { const c = ajustePorPalabras(pedido, receta); return { receta: aplicarAjuste(receta, c, momento), entendido: c.entendido }; }, publicUrl = '', dir = '', log = console.log } = {}) {
+export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomentos = rellenos.elegirMomentos, armarRecetas = rellenos.armarRecetas, revisar = rellenos.revisar, corregirReceta = corregirPorDefecto, ajustar = crearAjustar({}), publicUrl = '', dir = '', log = console.log } = {}) {
   const R = repo(db);
   if (dir) fs.mkdirSync(dir, { recursive: true });
   let andando = false, parar = false, despertar = null, motivoSinMomentos = '', notas = [];
@@ -230,7 +237,10 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
   // Rehacer a pedido de una persona (rechazó en ACM y tildó «Rehacer con estos cambios»): se busca la edición por su uuid,
   // el pedido se traduce a la receta, se edita de nuevo y se entrega como versión NUEVA del mismo recorte (rehace_de = la rechazada).
   // Van de a uno, aparte de los trabajos; si algo falla, se le avisa a ACM con el motivo.
-  const pedidosRehacer = [];
+  // Los pedidos se guardan en la base (tabla rehaceres): si el editor se reinicia a mitad de camino, se retoman al arrancar.
+  db.exec(`CREATE TABLE IF NOT EXISTS rehaceres (id INTEGER PRIMARY KEY, edicion_id TEXT NOT NULL, pedido TEXT NOT NULL, url TEXT DEFAULT '', comentarios TEXT DEFAULT '[]',
+    estado TEXT NOT NULL DEFAULT 'pendiente', detalle TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now')))`);
+  const pendientesRehacer = () => db.prepare("SELECT * FROM rehaceres WHERE estado = 'pendiente' ORDER BY id").all().map((r) => ({ ...r, comentarios: (() => { try { return JSON.parse(r.comentarios || '[]'); } catch { return []; } })() }));
   let rehaciendo = false;
   function buscarEdicion(uuid) {
     const e = db.prepare('SELECT * FROM ediciones WHERE uuid = ?').get(String(uuid || ''));
@@ -238,12 +248,15 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     const t = R.trabajo(e.trabajo_id), m = R.momentos(e.trabajo_id).find((x) => x.id === e.momento_id);
     return t && m ? { e: R.ediciones(t.id).find((x) => x.id === e.id), t, m } : null;
   }
-  async function rehacerPedido({ edicion_id, pedido, url }) {
+  async function rehacerPedido({ edicion_id, pedido, url, comentarios = [] }) {
     const f = buscarEdicion(edicion_id);
     if (!f) throw new Error('No encuentro esa edición en el editor');
     const { e, m } = f, t = { ...f.t, url: url || f.t.url };
     const palabras = (t.transcripcion?.palabras || []).filter((p) => p.fin_s > m.inicio_s && p.inicio_s < m.fin_s);
-    const { receta, entendido } = await ajustar({ receta: e.receta, pedido, momento: m, palabras });
+    const aj = await ajustar({ receta: e.receta, pedido, momento: m, palabras, comentarios, resultado: e.resultado });
+    // nada que cambiar (no se entendió, o lo pedido no se puede editar): se avisa en vez de entregar la misma versión
+    if (aj.no_se_puede) throw new Error(aj.no_se_puede);
+    const { receta, entendido } = aj;
     const res = await estudio.editarRecorte(pedidoEdicion(t.url, palabras, m, receta, t.transcripcion?.palabras, t.duracion_s));
     const idx = (db.prepare('SELECT max(idx) AS n FROM ediciones WHERE momento_id = ?').get(m.id)?.n ?? 0) + 1;
     const nid = R.guardarEdicion(t.id, m.id, idx, receta), nueva = R.ediciones(t.id).find((x) => x.id === nid);
@@ -266,10 +279,11 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
   async function vueltaRehacer() {
     if (rehaciendo) return; rehaciendo = true;
     try {
-      for (let p; (p = pedidosRehacer.shift());) {
-        try { await rehacerPedido(p); }
+      for (let p; (p = pendientesRehacer()[0]);) {
+        try { await rehacerPedido(p); db.prepare("UPDATE rehaceres SET estado = 'hecho' WHERE id = ?").run(p.id); }
         catch (err) {
           log(`[rehacer ${p.edicion_id}] falló: ${err.message}`);
+          db.prepare("UPDATE rehaceres SET estado = 'fallo', detalle = ? WHERE id = ?").run(err.message.slice(0, 400), p.id);
           try { await acm.rehecho?.({ edicion_id: p.edicion_id, ok: false, detalle: err.message.slice(0, 400) }); } catch {}
         }
       }
@@ -333,13 +347,23 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     procesar,
     rehacerPedido,
     // encola un pedido de rehacer; false si la edición no existe en el editor
-    pedirRehacer(p) { if (!buscarEdicion(p.edicion_id)) return false; pedidosRehacer.push(p); vueltaRehacer(); return true; },
-    esperarRehacer: async () => { while (rehaciendo || pedidosRehacer.length) await new Promise((r) => setTimeout(r, 20)); },
+    pedirRehacer(p) {
+      if (!buscarEdicion(p.edicion_id)) return false;
+      // un segundo pedido sobre la misma edición mientras espera reemplaza al primero
+      const ya = db.prepare("SELECT id FROM rehaceres WHERE edicion_id = ? AND estado = 'pendiente'").get(p.edicion_id);
+      const com = JSON.stringify(Array.isArray(p.comentarios) ? p.comentarios.slice(0, 30) : []);
+      if (ya) db.prepare('UPDATE rehaceres SET pedido = ?, url = ?, comentarios = ? WHERE id = ?').run(p.pedido, p.url || '', com, ya.id);
+      else db.prepare('INSERT INTO rehaceres (edicion_id, pedido, url, comentarios) VALUES (?, ?, ?, ?)').run(p.edicion_id, p.pedido, p.url || '', com);
+      vueltaRehacer();
+      return true;
+    },
+    esperarRehacer: async () => { while (rehaciendo || pendientesRehacer().length) await new Promise((r) => setTimeout(r, 20)); },
     encolar(datos) { const id = R.crearTrabajo(datos); despertar?.(); return id; },
     trabajo: R.trabajo,
     pendientes: () => R.pendientes(),
     arrancar({ cadaMs = 2000 } = {}) {
       if (andando) return; andando = true; parar = false;
+      vueltaRehacer(); // los pedidos de rehacer que quedaron de antes de reiniciar
       (async () => {
         while (!parar) {
           await vuelta().catch((e) => log('corredor:', e.message));

@@ -224,6 +224,73 @@ const casos = [
     eq(aplicarAjuste(rec, { largo_s: 3 }, { inicio_s: 10, fin_s: 50 }).largo_s, 12, 'nunca menos de 12 s');
     eq(aplicarAjuste(rec, { recortar_inicio_s: 5 }, { inicio_s: 10, fin_s: 50 }).gancho.desde_s, 15, 'recortar el arranque corre el inicio');
   }],
+  ['Rehacer', 'Pedidos con tiempo sin Claude: «en el minuto 1 zoom a la cara», «0:05», cartel, cortar, y comentarios en un segundo; «zoom a la cara» ya no es «sin zoom»', async () => {
+    const { ajustePorPalabras, tiemposDelTexto } = await import('./ajuste.js');
+    eq(tiemposDelTexto('en el minuto 1').map((x) => x.desde_s), [60], 'minuto 1');
+    eq(tiemposDelTexto('quiero zoom en el 0:05').map((x) => x.desde_s), [5], '0:05 después de «el»');
+    eq(tiemposDelTexto('min 1:05').map((x) => x.desde_s), [65], 'min 1:05');
+    eq(tiemposDelTexto('del 10 al 15').map((x) => [x.desde_s, x.hasta_s]), [[10, 15]], 'rango con números sueltos');
+    eq(ajustePorPalabras('en el segundo 5 haceme un zoom in a la cara', {}).puntuales, [{ tipo: 'zoom', desde_s: 5, hasta_s: 7.5, a: 'cara', escala: 1.3 }], 'zoom puntual');
+    eq(ajustePorPalabras('en el minuto 1 que se acerque a la cara', {}).puntuales[0].desde_s, 60, 'minuto 1 con «acerque»');
+    yes(ajustePorPalabras('en el segundo 5 haceme un zoom a la cara', {}).zoom_auto === undefined, 'no saca el zoom cuando lo pide');
+    eq(ajustePorPalabras('sin zoom', {}).zoom_auto, false, '«sin zoom» sigue sacándolo');
+    eq(ajustePorPalabras('en el 1:02 poné un cartel que diga «LA COSTA»', {}).puntuales, [{ tipo: 'texto', desde_s: 62, hasta_s: 65, texto: 'LA COSTA' }], 'cartel');
+    eq(ajustePorPalabras('del 0:10 al 0:15 sacá esa parte', {}).puntuales, [{ tipo: 'cortar', desde_s: 10, hasta_s: 15 }], 'cortar');
+    eq(ajustePorPalabras('ver comentarios', {}, [{ segundo: 12.5, texto: 'acá zoom a la cara' }]).puntuales[0].desde_s, 12.5, 'un comentario en un segundo vale para ese segundo');
+    yes(ajustePorPalabras('zoom a la cara', {}).no_se_puede, 'zoom sin tiempo: avisa en vez de inventar el momento');
+    yes(!ajustePorPalabras('blablabla', {}).subtitulos, 'sin entender no cambia los subtítulos al azar');
+  }],
+  ['Rehacer', 'Del video que vio la persona al crudo: descuenta el adelanto, salta pausas quitadas y sigue los tramos pegados', async () => {
+    const { editadoACrudo } = await import('./ajuste.js');
+    const res = { adelanto: { duracion_s: 2 }, recorte: { inicio_s: 100, segmentos: [{ inicio_s: 0, fin_s: 10 }, { inicio_s: 12, fin_s: 20 }] } };
+    eq(editadoACrudo(1, res), null, 'en el adelanto: no se puede');
+    eq(editadoACrudo(7, res), 105, 'antes de la pausa quitada');
+    eq(editadoACrudo(14, res), 114, 'después de la pausa quitada (10-12 del clip)');
+    eq(editadoACrudo(14, { ...res, recorte: { ...res.recorte, piezas: [{ desde: 100, largo: 13 }, { desde: 200, largo: 10 }] } }), 201, 'tema partido: el segundo tramo');
+    eq(editadoACrudo(5, null, { gancho: { desde_s: 30 } }), 35, 'versión vieja sin resultado: se aproxima desde el arranque');
+  }],
+  ['Rehacer', 'Rehacer con tiempo: el zoom y el cartel llegan al Estudio en segundos del crudo, lo cortado no manda sus palabras, y si no hay nada que cambiar ACM recibe el aviso', async () => {
+    const m = await montar({ estudioOpc: { palabras: [{ inicio_s: 1, fin_s: 2, texto: 'hola' }, { inicio_s: 5, fin_s: 6, texto: 'medio' }, { inicio_s: 10, fin_s: 11, texto: 'chau' }] }, hooks: { ...hooksDePrueba, elegirMomentos: async () => [{ inicio_s: 0, fin_s: 12 }], armarRecetas: async () => [{ subtitulos: 'minimo', musica: null, ritmo: 'normal', zoom: false, largo_s: 12, gancho: { desde_s: 0 }, portada: { segundo_s: 1, texto: 'x' }, variables: {} }] } });
+    try {
+      m.editor.runner.arrancar({ cadaMs: 20 });
+      const id = (await (await post(m, '/trabajos', TRABAJO)).json()).id;
+      await esperarEstado(m, id, ['listo', 'error']);
+      const vieja = m.acm.ediciones[0];
+      eq((await post(m, '/rehacer', { edicion_id: vieja.edicion_id, pedido: 'en el segundo 2 zoom a la cara', comentarios: [{ segundo: 8, texto: 'poné un cartel que diga «OJO»' }, { segundo: 'x', texto: 'mal' }] })).status, 202, 'aceptado');
+      await m.editor.runner.esperarRehacer();
+      const ped = m.est.pedidos('/v1/editar-recorte').at(-1);
+      eq(ped.receta.puntuales, [{ tipo: 'zoom', desde_s: 2, hasta_s: 4.5, a: 'cara', escala: 1.3 }, { tipo: 'texto', desde_s: 8, hasta_s: 11, texto: 'OJO' }], 'puntuales en segundos del crudo');
+      yes(/zoom a la cara en 0:02/.test(m.acm.ediciones.at(-1).entendido), `dice qué entendió: ${m.acm.ediciones.at(-1).entendido}`);
+      eq((await post(m, '/rehacer', { edicion_id: vieja.edicion_id, pedido: 'del 4 al 7 sacá esa parte' })).status, 202, 'cortar');
+      await m.editor.runner.esperarRehacer();
+      const ped2 = m.est.pedidos('/v1/editar-recorte').at(-1);
+      eq(ped2.palabras.map((p) => p.texto), ['hola', 'chau'], 'la palabra del tramo cortado no va');
+      yes(!('cortes_pedidos' in ped2.receta), 'cortes_pedidos no viaja al Estudio (esquema estricto)');
+      const antes = m.acm.ediciones.length;
+      eq((await post(m, '/rehacer', { edicion_id: vieja.edicion_id, pedido: 'blablabla' })).status, 202, 'pedido incomprensible');
+      await m.editor.runner.esperarRehacer();
+      eq(m.acm.ediciones.length, antes, 'no entrega la misma versión');
+      eq(m.acm.rehechos.at(-1).ok, false, 'avisa que no se pudo'); yes(/No entendí/.test(m.acm.rehechos.at(-1).detalle), m.acm.rehechos.at(-1).detalle);
+    } finally { await m.fin(); }
+  }],
+  ['Rehacer', 'Un pedido de rehacer guardado antes de reiniciar el editor se retoma al arrancar', async () => {
+    const m = await montar({ hooks: { ...hooksDePrueba, armarRecetas: async () => [{ subtitulos: 'minimo', musica: { clima: 'energico', volumen: 0.25 }, ritmo: 'normal', zoom: false, largo_s: 12, gancho: { desde_s: 0 }, variables: {} }] } });
+    try {
+      m.editor.runner.arrancar({ cadaMs: 20 });
+      const id = (await (await post(m, '/trabajos', TRABAJO)).json()).id;
+      await esperarEstado(m, id, ['listo', 'error']);
+      m.editor.runner.detener(); await sleep(30);
+      const vieja = m.acm.ediciones[0];
+      // como si el editor se hubiera caído con el pedido guardado y sin hacer
+      m.editor.db.prepare("INSERT INTO rehaceres (edicion_id, pedido) VALUES (?, 'sin música')").run(vieja.edicion_id);
+      const r2 = crearRunner({ db: m.editor.db, estudio: crearEstudio({ url: m.est.base, empresa: EMPRESA, clave: CLAVE, intervaloMs: 5 }), acm: crearAcm({ url: m.acm.base, token: TOKEN, reintentos: 2, esperaMs: 5 }), publicUrl: m.srv.base, dir: path.join(m.dir, 'entregas'), log: () => {} });
+      r2.arrancar({ cadaMs: 20 });
+      await sleep(50); await r2.esperarRehacer(); r2.detener();
+      eq(m.acm.ediciones.length, 2, 'se rehízo al arrancar');
+      eq(m.acm.ediciones[1].recipe.musica, null, 'con lo pedido');
+      eq(m.editor.db.prepare("SELECT estado FROM rehaceres").all().map((x) => x.estado), ['hecho'], 'queda hecho');
+    } finally { await m.fin(); }
+  }],
   ['Momentos', 'El público que eligió el equipo al subir el crudo llega al pedido de momentos como pista (y uno que no es del proyecto, no)', async () => {
     const { usuarioMomentos } = await import('./prompts.js');
     const P = [{ clave: 'jovenes', nombre: 'Jóvenes' }, { clave: 'mayores', nombre: 'Mayores' }], palabras = [{ inicio_s: 0, fin_s: 1, texto: 'hola' }];
@@ -502,7 +569,7 @@ casos.push(
     caso('hacelo más corto', undefined);
     eq(ajustePorPalabras('sin zoom', { ...rec, transicion: 'zoom' }).transicion, 'seco', 'sin zoom con la transición zoom: se saca la transición');
     const sz = ajustePorPalabras('sin zoom', rec);
-    eq([sz.transicion, sz.quitar_zoom], [undefined, true], 'sin zoom sin transición zoom: el acercamiento automático');
+    eq([sz.transicion, sz.zoom_auto], [undefined, false], 'sin zoom sin transición zoom: el acercamiento automático');
     const a = aplicarAjuste(rec, { transicion: 'destello' }, mo);
     eq([a.transicion, a.variables.transicion], ['destello', 'destello'], 'aplicarAjuste cambia receta y variables');
     eq(aplicarAjuste(rec, { transicion: 'cubo' }, mo).transicion, 'glitch', 'una transición inventada no pasa');
