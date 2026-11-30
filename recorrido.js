@@ -194,6 +194,17 @@ export function recorridoCases(sb) {
       eq((await adm('GET', `/api/projects/${c.p}/accounts`)).j.some((a) => a.id === ais.j.id), false, 'el admin no la ve');
       eq((await adm('GET', `/api/projects/${c.p}/posts`)).j.some((x) => x.account_id === ais.j.id), false, 'ni sus publicaciones');
       eq((await adm('PUT', `/api/accounts/${ais.j.id}`, { status: 'pausada' })).status, 404, 'ni la toca');
+      const postId = sb.box.sql('SELECT id FROM posts WHERE account_id = ?', ais.j.id)[0].id;
+      eq((await adm('PUT', `/api/posts/${postId}`, { scheduled_at: '2030-01-02 10:00' })).status, 404, 'ni edita sus publicaciones');
+      eq((await adm('DELETE', `/api/posts/${postId}`)).status, 404, 'ni las borra');
+      eq((await adm('GET', `/api/projects/${c.p}/plan?date=2030-01-01`)).j.some((x) => x.account_id === ais.j.id), false, 'el plan del día no la muestra');
+      const prog = await adm('POST', `/api/projects/${c.p}/posts`, [{ reel_id: reel, account_id: ais.j.id, scheduled_at: '2030-01-03 10:00' }]);
+      eq(prog.status, 400, 'no le programa nada');
+      // el general tampoco le pone 2 el mismo día
+      const reel2 = sb.box.write("INSERT INTO reels (project_id, title, file, kind, review, duration, width, height) VALUES (?, 'P2', 'p2.mp4', 'listo', 'aprobado', 10, 1080, 1920)", c.p).lastInsertRowid;
+      const dos = await api('POST', `/api/projects/${c.p}/posts`, [{ reel_id: reel2, account_id: ais.j.id, scheduled_at: '2030-01-01 18:00' }]);
+      yes(dos.status === 400 && /1 video por día/.test(dos.j.error), `tope diario: ${dos.j?.error}`);
+      sb.box.write('DELETE FROM reels WHERE id = ?', reel2);
       eq((await adm('POST', `/api/projects/${c.p}/accounts`, { network: 'facebook', aislada: true })).status, 403, 'el admin no crea aisladas');
       eq((await edi('POST', `/api/projects/${c.p}/accounts`, { network: 'facebook', aislada: true })).status, 403, 'el editor tampoco');
       const camp = await api('POST', `/api/projects/${c.p}/campaigns`, { name: 'Prueba', budget: 1, accounts: [ais.j.id] });

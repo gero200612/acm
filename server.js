@@ -435,6 +435,14 @@ async function sendRedo(reel, pedido) {
 
 app.use('/api', requireAuth);
 mountUsers(app, { db });
+// una publicación de una cuenta de prueba aislada tampoco existe para quien no es general (editar, borrar, publicar ya, intercambiar)
+app.use(/^\/api\/posts\/(\d+|swap)(?:\/|$)/, (req, res, next) => {
+  if (esGeneral(req.user)) return next();
+  const m = req.originalUrl.match(/^\/api\/posts\/(\d+)/);
+  const ids = m ? [Number(m[1])] : [Number(req.body?.a), Number(req.body?.b)];
+  if (ids.some((i) => get('SELECT a.aislada FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?', i)?.aislada)) return res.status(404).json({ error: 'No existe' });
+  next();
+});
 // una cuenta de prueba aislada no existe para quien no es administrador general (ni verla, ni tocarla, ni sus videos)
 app.use(/^\/api\/accounts\/(\d+)(?:\/|$)/, (req, res, next) => {
   const id = Number(req.originalUrl.match(/^\/api\/accounts\/(\d+)/)?.[1]);
@@ -711,10 +719,10 @@ function overviewOf(pid) {
   return {
     upcoming: all(`SELECT p.id, p.scheduled_at, p.status, p.project_id, pr.name AS project, pr.color, r.title AS reel_title, a.network, a.handle
       FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id JOIN projects pr ON pr.id = p.project_id
-      WHERE p.project_id = ? AND p.status IN ('programado', 'publicando') AND p.scheduled_at >= ? ORDER BY p.scheduled_at LIMIT 14`, pid, localNow(-60)),
+      WHERE p.project_id = ? AND a.aislada = 0 AND p.status IN ('programado', 'publicando') AND p.scheduled_at >= ? ORDER BY p.scheduled_at LIMIT 14`, pid, localNow(-60)),
     upcoming14: all('SELECT project_id, scheduled_at FROM posts WHERE project_id = ? AND scheduled_at >= ? AND scheduled_at < ?', pid, localNow().slice(0, 10), localNow(14 * 1440).slice(0, 10)),
-    networks: all(`SELECT network, count(*) AS total, sum(status = 'conectada') AS live, sum(CASE WHEN status = 'conectada' THEN followers ELSE 0 END) AS followers FROM accounts WHERE project_id = ? GROUP BY network`, pid),
-    byProject: all('SELECT project_id, network, count(*) AS n FROM accounts WHERE project_id = ? GROUP BY project_id, network', pid),
+    networks: all(`SELECT network, count(*) AS total, sum(status = 'conectada') AS live, sum(CASE WHEN status = 'conectada' THEN followers ELSE 0 END) AS followers FROM accounts WHERE project_id = ? AND aislada = 0 GROUP BY network`, pid),
+    byProject: all('SELECT project_id, network, count(*) AS n FROM accounts WHERE project_id = ? AND aislada = 0 GROUP BY project_id, network', pid),
     next: all(`SELECT project_id, min(scheduled_at) AS at FROM posts WHERE project_id = ? AND status = 'programado' AND scheduled_at >= ? GROUP BY project_id`, pid, localNow()),
   };
 }
@@ -1182,6 +1190,11 @@ app.post('/api/projects/:id/reels/borrar', async (req, res) => {
 // reglas duras de publicación (rules.scheduleBlocked) con lo que hay en la base; solo rigen para reels que vienen de un recorte (tienen clip_id)
 // `also`: otra publicación que no cuenta (al intercambiar dos, cada una se valida sin la otra).
 function scheduleCheck({ id, reel_id, account_id, scheduled_at }, also = null) {
+  // la cuenta de prueba aislada publica como mucho AISLADA_POR_DIA video por día, aunque se programe a mano
+  if (get('SELECT aislada FROM accounts WHERE id = ?', account_id)?.aislada) {
+    const n = get("SELECT count(*) n FROM posts WHERE account_id = ? AND substr(scheduled_at, 1, 10) = ? AND id IS NOT ? AND id IS NOT ? AND status IN ('programado', 'publicando', 'publicado')", account_id, String(scheduled_at).slice(0, 10), id ?? null, also).n;
+    if (n >= AISLADA_POR_DIA) return `La cuenta de prueba publica como mucho ${AISLADA_POR_DIA} video por día: elegí otro día.`;
+  }
   const reel = get('SELECT clip_id, review FROM reels WHERE id = ?', reel_id);
   if (!reel?.clip_id) return null;
   const network = get('SELECT network FROM accounts WHERE id = ?', account_id).network;
@@ -1199,7 +1212,7 @@ app.get('/api/projects/:id/plan', (req, res) => {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : localNow().slice(0, 10);
   res.json(all(`SELECT p.id, p.reel_id, p.account_id, p.scheduled_at, p.status, r.title AS reel_title, a.network, a.handle
     FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
-    WHERE p.project_id = ? AND r.kind = 'listo' AND r.clip_id IS NOT NULL AND substr(p.scheduled_at, 1, 10) = ? ORDER BY p.scheduled_at, p.id`, req.params.id, day));
+    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND r.kind = 'listo' AND r.clip_id IS NOT NULL AND substr(p.scheduled_at, 1, 10) = ? ORDER BY p.scheduled_at, p.id`, req.params.id, day));
 });
 // la sombra (equipo de contenido) ve solo lo que pinta el calendario: sin errores de la red, opciones, intentos ni IDs externos
 const SOMBRA_POST = ['id', 'project_id', 'reel_id', 'account_id', 'scheduled_at', 'published_at', 'status', 'reel_title', 'reel_file', 'reel_preview', 'reel_cover', 'network', 'handle', 'connected_as', 'external_url', 'network_video_id'];
@@ -1221,6 +1234,7 @@ app.post('/api/projects/:id/posts', (req, res) => {
       if (!at) throw new Error('Fecha inválida: tiene que ser AAAA-MM-DD HH:MM');
       if (!get('SELECT 1 FROM reels WHERE id = ? AND project_id = ?', it.reel_id, req.params.id) || !get('SELECT 1 FROM accounts WHERE id = ? AND project_id = ?', it.account_id, req.params.id))
         throw new Error('El reel o la cuenta no son de este proyecto');
+      if (!esGeneral(req.user) && get('SELECT aislada FROM accounts WHERE id = ?', it.account_id)?.aislada) throw new Error('El reel o la cuenta no son de este proyecto');
       const reel = get('SELECT title, kind, archived_at FROM reels WHERE id = ?', it.reel_id);
       if (reel.archived_at) throw new Error(`El video de «${reel.title}» ya se borró del almacenamiento: subilo de nuevo.`);
       if (reel.kind === 'crudo') throw new Error(`«${reel.title}» es un crudo: subí una edición lista para publicarla.`);
@@ -1279,7 +1293,7 @@ app.get('/api/search', (req, res) => {
     return res.json({
       projects: all("SELECT id, name, role, org, color FROM projects WHERE id = ? AND (name LIKE ? ESCAPE '\\' OR role LIKE ? ESCAPE '\\' OR org LIKE ? ESCAPE '\\')", pid, like, like, like),
       reels: all("SELECT r.id, r.title, r.kind, r.project_id, p.name AS project FROM reels r JOIN projects p ON p.id = r.project_id WHERE r.project_id = ? AND (r.title LIKE ? ESCAPE '\\' OR r.caption LIKE ? ESCAPE '\\') ORDER BY r.id DESC LIMIT 8", pid, like, like),
-      accounts: all("SELECT a.id, a.network, a.handle, a.connected_as, a.project_id, p.name AS project FROM accounts a JOIN projects p ON p.id = a.project_id WHERE a.project_id = ? AND (a.handle LIKE ? ESCAPE '\\' OR a.connected_as LIKE ? ESCAPE '\\') ORDER BY a.id DESC LIMIT 6", pid, like, like),
+      accounts: all("SELECT a.id, a.network, a.handle, a.connected_as, a.project_id, p.name AS project FROM accounts a JOIN projects p ON p.id = a.project_id WHERE a.project_id = ? AND a.aislada = 0 AND (a.handle LIKE ? ESCAPE '\\' OR a.connected_as LIKE ? ESCAPE '\\') ORDER BY a.id DESC LIMIT 6", pid, like, like),
     });
   }
   res.json({
@@ -1298,7 +1312,7 @@ app.get('/api/projects/:id/performance', (req, res) => {
       COALESCE(m.views, m.reach, 0) AS views, COALESCE(m.likes, 0) AS likes, COALESCE(m.comments, 0) AS comments, COALESCE(m.shares, 0) AS shares
     FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
     LEFT JOIN post_metrics m ON m.id = (SELECT max(id) FROM post_metrics WHERE post_id = p.id)
-    WHERE p.project_id = ? AND p.status = 'publicado' AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
+    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND p.status = 'publicado' AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
   const cur = pub(since, '9999'), prev = pub(prevSince, since);
   const tot = (L) => ({ posts: L.length, views: L.reduce((a, x) => a + x.views, 0), likes: L.reduce((a, x) => a + x.likes, 0), interactions: L.reduce((a, x) => a + x.likes + x.comments + x.shares, 0) });
   const daily = {};
