@@ -2361,7 +2361,10 @@ function distributeDialog(reel) {
   const f = d.querySelector('form');
   const ttBox = d.querySelector('.tt-dist');
   const ttIds = new Set(A.filter((a) => a.network === 'tiktok').map((a) => a.id));
-  const ttShow = () => { if (ttBox) ttBox.hidden = !$$('[name=acc]:checked', f).some((c) => ttIds.has(Number(c.value))); };
+  // sin TikTok elegido, la privacidad (obligatoria) no puede trabar «Programar»: oculta deja de ser required
+  const ttShow = () => { if (!ttBox) return; ttBox.hidden = !$$('[name=acc]:checked', f).some((c) => ttIds.has(Number(c.value)));
+    const borrador = $('[data-tt=mode][value=borrador]', ttBox)?.checked; // en borrador la privacidad se elige en la app de TikTok
+    $$('[data-tt=privacy]', ttBox).forEach((e) => { e.required = !ttBox.hidden && !borrador; }); };
   if (ttBox) { ttWire(ttBox); f.addEventListener('change', ttShow); ttShow(); }
   // al tildar una cuenta se destilda la otra de la misma red
   f.addEventListener('change', (e) => { const c = e.target; if (c.name === 'acc' && c.checked) $$(`[name=acc][data-net="${c.dataset.net}"]`, f).forEach((o) => { if (o !== c) o.checked = false; }); });
