@@ -46,6 +46,8 @@ export const HERRAMIENTA_MOMENTOS = {
 export function herramientaMomentos(publicos) {
   const h = structuredClone(HERRAMIENTA_MOMENTOS), it = h.input_schema.properties.momentos.items;
   it.properties.publico = { type: 'string', enum: publicos.map((p) => p.clave), description: 'A qué público le sirve este fragmento' };
+  // un tramo que le sirve claramente a dos públicos: sale una versión distinta para cada uno (con su estilo y sus textos)
+  if (publicos.length > 1) it.properties.publico_extra = { type: 'string', enum: publicos.map((p) => p.clave), description: 'Solo si el MISMO tramo le sirve claramente también a otro público (distinto de «publico»); si no, no lo pongas' };
   it.required = [...it.required, 'publico'];
   return h;
 }
@@ -99,7 +101,7 @@ export function usuarioMomentos({ palabras = [], investigacion = [], aprendizaje
   if (crudo) partes.push(`Lo que sabemos de este video:\n${crudo}`);
   const ped = textoPedidos(pedidos);
   if (ped) partes.push(`Lo que el equipo pidió o rechazó en ediciones anteriores (tenelo en cuenta al elegir; no repitas lo que no les gustó):\n${ped}`);
-  if (publicos.length) partes.push(`Este proyecto publica en cuentas separadas por público. Etiquetá cada momento con el público al que mejor le sirve («publico»), y buscá fragmentos DISTINTOS para cada uno: el mismo tramo no va a dos públicos. Repartí parejo si el material da.\n${publicos.map((p) => `- ${p.clave}: ${p.nombre}. ${p.descripcion}`).join('\n')}`);
+  if (publicos.length) partes.push(`Este proyecto publica en cuentas separadas por público. Etiquetá cada momento con el público al que mejor le sirve («publico»), y buscá fragmentos DISTINTOS para cada uno. Repartí parejo si el material da. Si un tramo le sirve claramente a dos públicos, poné el segundo en «publico_extra»: se edita una versión distinta para cada uno (no lo uses para estirar el reparto; solo cuando el tramo de verdad les habla a los dos).\n${publicos.map((p) => `- ${p.clave}: ${p.nombre}. ${p.descripcion}`).join('\n')}`);
   // el equipo que lo grabó dijo para quién es: es una pista, no una regla
   if (publicoCrudo && publicos.some((p) => p.clave === publicoCrudo.clave)) partes.push(`Quien subió este video dice que es sobre todo para el público «${publicoCrudo.nombre}» (clave ${publicoCrudo.clave}). Priorizá fragmentos para ese público; si hay alguno que le sirve claramente a otro, también podés elegirlo.`);
   if (investigacion.length) partes.push(`Lo que sabemos del proyecto y su público (investigación):\n${investigacion.map((i) => `- ${typeof i === 'string' ? i : JSON.stringify(i)}`).join('\n')}`);

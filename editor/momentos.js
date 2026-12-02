@@ -92,8 +92,14 @@ export function validarMomentos(propuestos, palabras, { publicos = [], visual = 
     // el público del fragmento: tiene que ser uno del proyecto; viaja con el momento hasta ACM, que lo reparte a las cuentas de ese público
     const pub = publicos.find((x) => x.clave === m.publico);
     if (publicos.length && !pub) { descartar(`sin un público válido («${m.publico ?? ''}»)`, 'sin público'); continue; }
-    validos.push({ inicio_s, fin_s, ...(tramos.length > 1 ? { tramos } : {}), tema: String(m.tema || '').trim(), motivo: String(m.motivo || '').trim(), actualidad: m.actualidad === true, interes: Number(m.interes) || 0, visual: m.visual === true, pedido: m.pedido === true, ...(sinHabla ? { sin_habla: true } : {}),
-      ...(pub ? { publico: pub.clave, publico_nombre: pub.nombre, publico_desc: pub.descripcion, ...(pub.estilo ? { publico_estilo: pub.estilo } : {}) } : {}) });
+    const base = { inicio_s, fin_s, ...(tramos.length > 1 ? { tramos } : {}), tema: String(m.tema || '').trim(), motivo: String(m.motivo || '').trim(), actualidad: m.actualidad === true, interes: Number(m.interes) || 0, visual: m.visual === true, pedido: m.pedido === true, ...(sinHabla ? { sin_habla: true } : {}) };
+    const conPublico = (p) => ({ publico: p.clave, publico_nombre: p.nombre, publico_desc: p.descripcion, ...(p.estilo ? { publico_estilo: p.estilo } : {}) });
+    // el mismo tramo para un segundo público: otro momento (se edita con el estilo y los textos de ese público), atado al primero por «par»
+    const extra = pub && m.publico_extra !== m.publico ? publicos.find((x) => x.clave === m.publico_extra) : null;
+    if (extra) {
+      const par = validos.filter((v) => v.par).length / 2 + 1;
+      validos.push({ ...base, ...conPublico(pub), par, comparte: extra.clave }, { ...base, ...conPublico(extra), par, comparte: pub.clave });
+    } else validos.push({ ...base, ...(pub ? conPublico(pub) : {}) });
   }
   return { validos, descartados };
 }
@@ -127,6 +133,8 @@ export function crearElegirMomentos({ claude, modelo = MODELOS.momentos } = {}) 
       const razones = [...new Set(descartados.map((d) => d.causa))].join(', ');
       return { momentos: [], motivo: `Se propusieron ${propuestos.length} momentos pero ninguno sirve (${razones})`, descartados, notas };
     }
-    return { momentos: validos.map((m, i) => ({ ...m, estado: i < MAX_EDITADOS ? 'elegido' : 'candidato' })), motivo: '', descartados, notas };
+    // los dos recortes de un tramo compartido van juntos: se editan los dos o ninguno
+    const primero = (m, i) => (m.par ? validos.findIndex((v) => v.par === m.par) : i);
+    return { momentos: validos.map((m, i) => ({ ...m, estado: primero(m, i) < MAX_EDITADOS ? 'elegido' : 'candidato' })), motivo: '', descartados, notas };
   };
 }

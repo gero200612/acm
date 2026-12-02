@@ -1,6 +1,6 @@
 // Planificador del día del agente de marketing: reparte el banco de ediciones aprobadas entre las cuentas conectadas.
 // planDay es puro (se prueba en el banco); planProject lo conecta con la base. Las reglas duras viven en rules.js (scheduleBlocked).
-import { scheduleBlocked, NETWORK_CAPS, youtubeShare, WINDOW, bestSlots } from './rules.js';
+import { scheduleBlocked, NETWORK_CAPS, youtubeShare, WINDOW, bestSlots, clipBase } from './rules.js';
 import { addAlert } from './alerts.js';
 import { winningVariables } from './memory.js';
 
@@ -69,8 +69,8 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
   const bySlot = new Map(); // account_id -> horarios (min absolutos) ocupados
   const dayCount = new Map(); // account_id -> cuántas hay ese día
   let ytDay = 0;
-  const clipOf = new Map(bank.map((e) => [e.id, e.clip_id]));
-  const sibs = new Map(); // clip_id -> [{network, scheduled_at, account_id}] vivos
+  const clipOf = new Map(bank.map((e) => [e.id, e.clip_id && clipBase(e.clip_id)]));
+  const sibs = new Map(); // base del clip_id -> [{network, scheduled_at, account_id}] vivos (los dos recortes de un momento compartido cuentan juntos)
   for (const p of posts) {
     if (!LIVE.has(p.status || 'programado')) continue;
     const day = String(p.scheduled_at).slice(0, 10) === date;
@@ -103,7 +103,7 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
       const at = `${date} ${minHm(m)}`, abs = absMin(at);
       if ((bySlot.get(a.id) || []).some((x) => Math.abs(x - abs) < OWN_GAP)) continue;
       const why = scheduleBlocked({ reel_id: ed.id, account_id: a.id, network: a.network, scheduled_at: at, clip_id: ed.clip_id, review: ed.review },
-        { siblings: (ed.clip_id && sibs.get(ed.clip_id)) || [], sameReelSameNetwork: false, dayCount: dayCount.get(a.id) || 0, networkCap: NETWORK_CAPS[a.network], tz });
+        { siblings: (ed.clip_id && sibs.get(clipBase(ed.clip_id))) || [], sameReelSameNetwork: false, dayCount: dayCount.get(a.id) || 0, networkCap: NETWORK_CAPS[a.network], tz });
       if (why) continue;
       out.push({ reel_id: ed.id, account_id: a.id, scheduled_at: at });
       usedNet.add(`${ed.id}|${a.network}`);
@@ -111,7 +111,7 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
       if (a.network === 'youtube') ytDay++;
       if (!bySlot.has(a.id)) bySlot.set(a.id, []);
       bySlot.get(a.id).push(abs);
-      if (ed.clip_id) { if (!sibs.has(ed.clip_id)) sibs.set(ed.clip_id, []); sibs.get(ed.clip_id).push({ network: a.network, scheduled_at: at, account_id: a.id }); }
+      if (ed.clip_id) { const k = clipBase(ed.clip_id); if (!sibs.has(k)) sibs.set(k, []); sibs.get(k).push({ network: a.network, scheduled_at: at, account_id: a.id }); }
       return true;
     }
     return false;

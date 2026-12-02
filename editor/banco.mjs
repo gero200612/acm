@@ -498,6 +498,34 @@ casos.push(
     eq([h.properties.publico.enum, h.required.includes('publico'), HERRAMIENTA_MOMENTOS.input_schema.properties.momentos.items.properties.publico], [['mayores', 'jovenes'], true, undefined], 'esquema con público, sin tocar el original');
     yes(/fragmentos DISTINTOS/.test(usuarioMomentos({ palabras: pal, publicos: PUB })), 'la consigna pide fragmentos distintos por público');
   }],
+  ['Momentos', 'Un tramo que le sirve a dos públicos sale en dos momentos (uno por público, mismo tramo, atados por «par»); un extra igual o inventado se ignora', async () => {
+    const PUB = [{ clave: 'mayores', nombre: 'Mayores', descripcion: '45 o más', estilo: { ritmo: ['lento'] } }, { clave: 'jovenes', nombre: 'Jóvenes', descripcion: '18 a 35', estilo: { ritmo: ['rapido'] } }];
+    const pal = Array.from({ length: 60 }, (_, i) => ({ texto: `p${i}`, inicio_s: i, fin_s: i + 0.9 }));
+    const { validos } = validarMomentos([
+      { inicio_s: 0, fin_s: 12.9, tema: 'a', motivo: 'm', interes: 9, publico: 'mayores', publico_extra: 'jovenes' },
+      { inicio_s: 14, fin_s: 26.9, tema: 'b', motivo: 'm', interes: 8, publico: 'jovenes', publico_extra: 'jovenes' },
+      { inicio_s: 28, fin_s: 40.9, tema: 'c', motivo: 'm', interes: 7, publico: 'mayores', publico_extra: 'chicos' },
+      { inicio_s: 42, fin_s: 54.9, tema: 'd', motivo: 'm', interes: 6, publico: 'jovenes', publico_extra: 'mayores' },
+    ], pal, { publicos: PUB });
+    eq(validos.map((v) => [v.tema, v.publico, v.par ?? null, v.comparte ?? null]),
+      [['a', 'mayores', 1, 'jovenes'], ['a', 'jovenes', 1, 'mayores'], ['b', 'jovenes', null, null], ['c', 'mayores', null, null], ['d', 'jovenes', 2, 'mayores'], ['d', 'mayores', 2, 'jovenes']], 'pares y sueltos');
+    eq([validos[0].inicio_s, validos[1].inicio_s, validos[0].fin_s === validos[1].fin_s], [0, 0, true], 'mismo tramo');
+    eq([validos[0].publico_estilo, validos[1].publico_estilo], [{ ritmo: ['lento'] }, { ritmo: ['rapido'] }], 'cada uno con el estilo de su público');
+    const h = herramientaMomentos(PUB).input_schema.properties.momentos.items;
+    eq([h.properties.publico_extra.enum, h.required.includes('publico_extra')], [['mayores', 'jovenes'], false], 'publico_extra opcional en el esquema');
+    eq(herramientaMomentos([PUB[0]]).input_schema.properties.momentos.items.properties.publico_extra, undefined, 'con un solo público no hay extra');
+    yes(/publico_extra/.test(usuarioMomentos({ palabras: pal, publicos: PUB })), 'la consigna explica el extra');
+  }],
+  ['Momentos', 'Los dos recortes de un tramo compartido se editan juntos: si el primero entra en los elegidos, el segundo también', async () => {
+    const PUB = [{ clave: 'mayores', nombre: 'Mayores', descripcion: 'x' }, { clave: 'jovenes', nombre: 'Jóvenes', descripcion: 'y' }];
+    const pal = Array.from({ length: 400 }, (_, i) => ({ texto: `p${i}`, inicio_s: i, fin_s: i + 0.9 }));
+    // 14 sueltos y después un compartido: el compartido ocupa los lugares 15 y 16 y los dos quedan elegidos
+    const props = Array.from({ length: 14 }, (_, k) => ({ inicio_s: k * 20, fin_s: k * 20 + 12.9, tema: `s${k}`, motivo: 'm', interes: 50 - k, publico: 'mayores' }));
+    props.push({ inicio_s: 300, fin_s: 312.9, tema: 'par', motivo: 'm', interes: 1, publico: 'mayores', publico_extra: 'jovenes' });
+    const elegir = crearElegirMomentos({ claude: { estructurado: async () => ({ momentos: props }) } });
+    const { momentos } = await elegir({ palabras: pal, publicos: PUB });
+    eq(momentos.filter((m) => m.tema === 'par').map((m) => [m.publico, m.estado]), [['mayores', 'elegido'], ['jovenes', 'elegido']], 'el par entero elegido');
+  }],
   ['Recetas', 'El estilo del público limita las opciones: solo ritmo rápido y largo corto; con aprendizajes fuera del estilo no los usa', async () => {
     const estilo = { ritmo: ['rapido'], largo: ['corto'], subtitulos: ['karaoke', 'grande'], musica: ['inventada'] }; // «karaoke» guardado de antes vale como recuadro
     for (const semilla of [0, 1, 2, 7]) {

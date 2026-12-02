@@ -20,7 +20,7 @@ import { initTrace, traced, mask } from './trace.js';
 import { runBanco } from './banco.js';
 import { probe, review } from './mp4probe.js';
 import { r2Ready, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
-import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots } from './rules.js';
+import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots, clipBase } from './rules.js';
 import { FIELDS, makeVault, publicFields, mergeFields, testConnection } from './connections.js';
 import { makeState, readState, authUrl, exchange, oauthReady, redirectUri, PUBLIC_URL } from './oauth.js';
 import { metaPublic, authorizePage, authorizeAds, MetaChoice } from './meta-connect.js';
@@ -1227,7 +1227,7 @@ function scheduleCheck({ id, reel_id, account_id, scheduled_at }, also = null) {
   const network = get('SELECT network FROM accounts WHERE id = ?', account_id).network;
   const live = "p.status IN ('programado', 'publicando', 'publicado')";
   const siblings = all(`SELECT a.network, p.scheduled_at, p.account_id FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
-    WHERE r.clip_id = ? AND p.id IS NOT ? AND p.id IS NOT ? AND ${live}`, reel.clip_id, id ?? null, also);
+    WHERE (r.clip_id = ? OR substr(r.clip_id, 1, ?) = ?) AND p.id IS NOT ? AND p.id IS NOT ? AND ${live}`, clipBase(reel.clip_id), clipBase(reel.clip_id).length + 1, `${clipBase(reel.clip_id)}~`, id ?? null, also);
   const dayCount = get(`SELECT count(*) n FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.account_id = ? AND substr(p.scheduled_at, 1, 10) = ? AND p.id IS NOT ? AND p.id IS NOT ? AND ${live}`,
     account_id, String(scheduled_at).slice(0, 10), id ?? null, also).n;
   return scheduleBlocked({ reel_id, account_id, network, scheduled_at, clip_id: reel.clip_id, review: reel.review },

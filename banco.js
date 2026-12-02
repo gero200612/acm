@@ -12,7 +12,7 @@ import { review as reviewVideo } from './mp4probe.js';
 import { uploadAudience, createCampaign, testAds } from './ads.js';
 import ExcelJS from 'exceljs';
 import { readPadron, normPhone } from './padron.js';
-import { postBlocked, pautaNumbers, defaultAdsNetworks, scheduleBlocked, withinWindow, youtubeShare, NETWORK_CAPS, bestSlots, BEST_MIN_NET } from './rules.js';
+import { postBlocked, pautaNumbers, defaultAdsNetworks, scheduleBlocked, withinWindow, youtubeShare, NETWORK_CAPS, bestSlots, BEST_MIN_NET, clipBase } from './rules.js';
 import { initShare, ensureReportLink } from './share.js';
 import { embed, initKnowledge, addInstagram, outliers, OUTLIER_MIN_POSTS } from './knowledge.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -553,6 +553,16 @@ function cases(video, sim) {
       yes(plan.length > 0, 'planificó algo');
       yes(plan.every((p) => !pub.get(p.reel_id) || pub.get(p.reel_id) === acc.get(p.account_id)), 'ninguna edición fue a una cuenta de otro público');
       yes(plan.some((p) => p.account_id === 2 && pub.get(p.reel_id) === 'jovenes'), 'la cuenta de jóvenes recibió de jóvenes');
+    }],
+    ['Circuito', 'Planificador: un momento compartido entre dos públicos (clip «base~público») va uno a cada público y en la misma red quedan a 3 h, como versiones del mismo recorte', async () => {
+      const accounts = [{ id: 1, network: 'instagram', status: 'conectada', posts_per_day: 3, publico: 'vecinos' }, { id: 2, network: 'instagram', status: 'conectada', posts_per_day: 3, publico: 'jovenes' }];
+      const bank = [{ id: 1, clip_id: 'c9-1-p1~vecinos', publico: 'vecinos', review: 'aprobado', expires_at: '', recipe: null }, { id: 2, clip_id: 'c9-1-p1~jovenes', publico: 'jovenes', review: 'aprobado', expires_at: '', recipe: null }];
+      const plan = planDay({ accounts, bank, existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });
+      eq(plan.map((p) => [p.reel_id, p.account_id]).sort(), [[1, 1], [2, 2]], 'cada recorte a su público');
+      const t = (at) => Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
+      yes(Math.abs(t(plan[0].scheduled_at) - t(plan[1].scheduled_at)) >= 180, 'separados 3 h en Instagram');
+      eq(clipBase('c9-1-p1~jovenes'), 'c9-1-p1', 'la base del clip');
+      eq(clipBase('c9-1-3'), 'c9-1-3', 'un clip común queda igual');
     }],
     ['Circuito', 'Planificador: 7 cuentas de IG y 21 ediciones, 3 por cuenta, en horario, sin repetir edición y con las hermanas a 3 h', async () => {
       const { accounts, bank } = planFixture(7, 7);

@@ -1,5 +1,9 @@
 // Reglas compartidas entre el servidor y el banco de pruebas.
 
+// Un momento que le sirve a dos públicos sale en dos recortes (uno por público) con clip_id «base~público»:
+// para las separaciones cuentan como versiones del mismo recorte, así que se agrupan por la base.
+export const clipBase = (c) => String(c || '').split('~')[0];
+
 // Por qué no se publica una publicación que ya llegó a su hora (null = se puede publicar)
 export function postBlocked(p) {
   if (p.propaganda_until && String(p.scheduled_at).slice(0, 10) > p.propaganda_until) return `Cae después del ${p.propaganda_until}, la fecha máxima de propaganda.`;
