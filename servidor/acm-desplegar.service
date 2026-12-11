@@ -1,0 +1,6 @@
+[Unit]
+Description=Despliegue automático de ACM (main de GitHub)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/opt/acm/desplegar.sh

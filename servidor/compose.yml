@@ -1,0 +1,52 @@
+# ACM en Contabo: panel (acm), editor, Estudio, SearXNG y el túnel de Cloudflare.
+# Nada publica puertos: todo entra por el túnel. Secretos en /opt/acm/env/*.env (0600, root).
+name: acm
+services:
+  acm:
+    build: ./src/acm
+    image: acm-panel:local
+    restart: unless-stopped
+    env_file: [./env/acm.env]
+    volumes: [acm-data:/data]
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+  editor:
+    build: ./src/acm/editor
+    image: acm-editor:local
+    restart: unless-stopped
+    env_file: [./env/editor.env]
+    environment:
+      - ESTUDIO_URL=http://estudio:3700
+      - SEARXNG_URL=http://searxng:8080
+    volumes: [editor-data:/data]
+    depends_on: [estudio, searxng]
+    mem_limit: 1g
+  estudio:
+    build: ./src/estudio
+    image: acm-estudio:local
+    restart: unless-stopped
+    env_file: [./env/estudio.env]
+    volumes: [estudio-datos:/datos]
+    mem_limit: 7g
+    cpus: 5
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:-cambiar}
+    volumes: [./src/acm/editor/searxng/settings.yml:/etc/searxng/settings.yml:ro]
+    mem_limit: 384m
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file: [./env/cloudflared.env]
+    mem_limit: 128m
+volumes:
+  acm-data:
+  editor-data:
+  estudio-datos:

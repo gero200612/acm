@@ -1,0 +1,6 @@
+[Unit]
+Description=Backup diario de ACM a R2
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/opt/acm/backup.sh
