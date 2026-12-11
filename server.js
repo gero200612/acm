@@ -1955,6 +1955,12 @@ app.use((err, req, res, next) => { console.error(err); res.status(err.status || 
 // páginas públicas (las piden TikTok y Google para aprobar las apps): qué es ACM, privacidad y términos
 for (const [route, file] of [['/acerca', 'acerca.html'], ['/privacidad', 'privacidad.html'], ['/terminos', 'terminos.html']])
   app.get(route, (req, res) => res.sendFile(path.resolve('public/legal', file)));
+// la página pide styles.css y app.js con la huella de su contenido: Cloudflare hace que el navegador los guarde 4 h,
+// y así cada despliegue cambia la dirección y el iPad o el celular bajan la versión nueva en vez de seguir con la vieja
+const huella = (f) => crypto.createHash('sha1').update(fs.readFileSync(path.resolve('public', f))).digest('hex').slice(0, 10);
+const INDEX = fs.readFileSync(path.resolve('public/index.html'), 'utf8')
+  .replace('href="/styles.css"', `href="/styles.css?v=${huella('styles.css')}"`).replace('src="/app.js"', `src="/app.js?v=${huella('app.js')}"`);
+app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(INDEX));
 app.use(express.static(path.resolve('public'), { index: 'index.html', setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 app.get('/{*splat}', (req, res) => res.sendFile(path.resolve('public/index.html')));
 
