@@ -520,7 +520,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.
 const durTxt = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');
 function clipTitle(c) { const r = c.reels.find((x) => x.review === 'pendiente') || c.reels[0]; return String(r?.title || '').replace(/ \/ Versión \d+$/, '') || c.moment?.tema || 'Recorte'; }
 function clipCtx(c) {
-  const r = c.reels.find((x) => x.review === 'pendiente') || c.reels[0] || {}, pub = c.moment?.publico || r.publico;
+  const r = c.reels.find((x) => x.review === 'pendiente') || c.reels[0] || {}, pub = r.publico || [c.moment?.publico, c.moment?.comparte].filter(Boolean).join(',');
   return [c.crudo ? `De «${esc(c.crudo)}»` : '', c.barrio ? esc(c.barrio) : '', pub ? `Para ${esc(pubName(pub))}` : '', r.duration ? durTxt(r.duration) : ''].filter(Boolean).join(' · ');
 }
 // 👍/👎 a la portada de una versión; si la hizo con una foto de referencia, la muestra con su fuente y licencia
@@ -1551,7 +1551,7 @@ function crudoInfo(r) {
     ${filas}
   </section>`;
   const mo = T.moments.map((m, i) => { const x = m.moment, ini = x.inicio_s, fin = x.fin_s, rng = ini != null && fin != null ? ` · ${mmss(ini)}–${mmss(fin)}` : '';
-    return block(`<h2 class="h2">Momento ${i + 1}${rng}${x.tema ? ` · ${esc(x.tema)}` : ''}</h2>`, [x.motivo ? esc(x.motivo) : '', x.publico ? `Para ${esc(pubName(x.publico))}` : ''].filter(Boolean).join(' · '), m.eds); }).join('');
+    return block(`<h2 class="h2">Momento ${i + 1}${rng}${x.tema ? ` · ${esc(x.tema)}` : ''}</h2>`, [x.motivo ? esc(x.motivo) : '', x.publico ? `Para ${esc(pubName([x.publico, x.comparte].filter(Boolean).join(',')))}` : ''].filter(Boolean).join(' · '), m.eds); }).join('');
   const ot = T.otras.length ? block('<h2 class="h2">Otras</h2>', 'Ediciones sin momento asignado.', T.otras) : '';
   return `${top}${mo}${ot}${T.total ? '' : '<section class="card"><p class="muted">Todavía no hay ediciones. Cuando el editor las entregue aparecen acá, por momento. También podés subir un video como <b>Listo</b> y elegir «Edición de» este crudo.</p></section>'}`;
 }
@@ -1862,7 +1862,7 @@ const ESTILO_POR_TIPO = {
 const TIPOS = [['', 'Elegir a mano'], ['jovenes', 'Jóvenes (18 a 34)'], ['adultos', 'Adultos (35 a 54)'], ['mayores', 'Mayores (55 o más)']];
 const pubRow = (x = {}) => `<div class="pub-row"><input class="input" data-pub="nombre" maxlength="40" placeholder="Nombre (ej.: Mayores)" value="${esc(x.nombre || '')}"><select class="input" data-act="pub-tipo" data-pub="tipo" aria-label="Tipo de público">${TIPOS.map(([k, l]) => `<option value="${k}" ${(x.tipo || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><textarea class="input" data-pub="descripcion" rows="2" maxlength="400" placeholder="A quién le habla, tono y qué fragmentos le sirven">${esc(x.descripcion || '')}</textarea><button type="button" class="icon-btn danger" data-act="pub-del" title="Quitar">${icon('trash', 15)}</button>
   <details class="pub-estilo"${!x.tipo && Object.keys(x.estilo || {}).length ? ' open' : ''}><summary>Estilo de edición <span class="small muted">(arranca con el del tipo; las aprobaciones de este público eligen lo que más funciona dentro de esto)</span></summary>${Object.entries(ESTILO).map(([d, [l, ops]]) => `<div class="pub-dim" data-dim="${d}"><span>${l}</span>${Object.entries(ops).map(([k, n]) => `<label><input type="checkbox" value="${k}" ${((x.estilo?.[d] || []).map((e) => (e === 'karaoke' && d === 'subtitulos' ? 'recuadro' : e))).includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>`).join('')}</details></div>`;
-const pubName = (k) => state.project?.publicos?.find((x) => x.clave === k)?.nombre || k;
+const pubName = (k) => String(k || '').split(',').filter(Boolean).map((c) => state.project?.publicos?.find((x) => x.clave === c)?.nombre || c).join(' y '); // una edición compartida: «Vecinos y Barrios»
 function projectForm(p = {}) {
   return `<form class="form" id="project-form">
     <label class="field">Nombre del dirigente o candidato<input class="input" name="name" required value="${esc(p.name)}" placeholder="Nombre y apellido"></label>

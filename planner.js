@@ -57,6 +57,9 @@ function scoreOf(ed, learnings, now) {
 // accounts: [{id, network, status, posts_per_day}]; bank: ediciones [{id, clip_id, review, expires_at, recipe}]
 // existingPosts: todas las publicaciones ya creadas de esas ediciones, de cualquier día [{reel_id, account_id, scheduled_at, status}]
 // date 'YYYY-MM-DD' (el día a repartir); now 'YYYY-MM-DD HH:MM' local. Idempotente: solo agrega lo que falta.
+// cada cuenta recibe solo lo de su público; una edición compartida («jovenes,mayores») va a las cuentas de cualquiera de los dos
+export const publicosDeReel = (v) => String(v || '').split(',').filter(Boolean);
+export const planFits = (a, ed) => !a.publico || !ed.publico || publicosDeReel(ed.publico).includes(a.publico);
 export function planDay({ project, accounts = [], bank = [], existingPosts = [], learnings = {}, date, now, youtubeQuota = 100, activeProjects = 1, tz }) {
   const accs = accounts.filter((a) => a.status === 'conectada');
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -117,7 +120,7 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
     return false;
   };
   // cada cuenta recibe solo lo de su público (una cuenta o una edición sin público van con cualquiera)
-  const fits = (a, ed) => !a.publico || !ed.publico || a.publico === ed.publico;
+  const fits = planFits;
   const hasRoom = (a) => (dayCount.get(a.id) || 0) < (a.posts_per_day || 3) && !(a.network === 'youtube' && ytDay >= ytCap);
   const maxPpd = Math.max(0, ...accs.map((a) => a.posts_per_day || 3));
   for (let j = 0; j < maxPpd; j++) { // vuelta a vuelta entre cuentas: nadie se queda sin nada si el banco es corto

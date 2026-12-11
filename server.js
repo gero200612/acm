@@ -26,7 +26,7 @@ import { makeState, readState, authUrl, exchange, oauthReady, redirectUri, PUBLI
 import { metaPublic, authorizePage, authorizeAds, MetaChoice } from './meta-connect.js';
 import { initAlerts, addAlert } from './alerts.js';
 import { flushAlerts, dailySummary, editorAtrasado, cuentaAlert, AUTH_ERROR, weeklyReport } from './notify.js';
-import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf } from './planner.js';
+import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf, planFits, publicosDeReel } from './planner.js';
 import { initMetrics, readDue, weightsOf, WEIGHT_KEYS } from './metrics.js';
 import { initMarketing, marketingCycle, projectsToCycle } from './marketing.js';
 import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS, PORTADA_VARS_CHANGO, pesosDeRechazo } from './memory.js';
@@ -363,7 +363,10 @@ app.post('/api/editor/edicion', requireEditor, async (req, res) => {
   const title = String(b.title || '').trim() || `${crudo.title} · ${String(b.clip_id).slice(0, 12)}`;
   // el público que el editor le puso al fragmento (si no es uno del proyecto, queda sin público y va a cualquier cuenta)
   const pk = String(b.publico || (typeof b.moment === 'object' && b.moment?.publico) || '');
-  const publico = publicosDe(crudo.project_id).some((x) => x.clave === pk) ? pk : '';
+  const claves = publicosDe(crudo.project_id).map((x) => x.clave), sirve = (k) => claves.includes(k);
+  // un tramo compartido (moment.comparte) se publica también en las cuentas del otro público: se guarda «principal,otro»
+  const otro = String((typeof b.moment === 'object' && b.moment?.comparte) || '');
+  const publico = sirve(pk) ? [pk, ...(otro !== pk && sirve(otro) ? [otro] : [])].join(',') : '';
   let r;
   try {
   r = run("INSERT INTO reels (project_id, title, caption, hashtags, file, original_name, size, duration, width, height, kind, source_id, storage, clip_id, moment, recipe, review, expires_at, cover, editor_edition_id, status, publico) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'listo', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?)",
@@ -1287,7 +1290,7 @@ app.post('/api/projects/:id/posts', (req, res) => {
       const ya = get('SELECT a.handle, a.connected_as FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.reel_id = ? AND a.network = ?', it.reel_id, net);
       if (ya) throw new Error(`«${reel.title}» ya está en ${ya.connected_as || '@' + ya.handle} de ${NET_NAME[net]}. El mismo reel en dos cuentas de la misma red hace que la red las bloquee: subí otra edición del crudo.`);
       const pub = get('SELECT r.publico AS rp, a.publico AS ap, a.handle, a.connected_as FROM reels r, accounts a WHERE r.id = ? AND a.id = ?', it.reel_id, it.account_id);
-      if (pub.rp && pub.ap && pub.rp !== pub.ap) throw new Error(`«${reel.title}» es para el público «${pub.rp}» y ${pub.connected_as || '@' + pub.handle} le habla a «${pub.ap}».`);
+      if (!planFits({ publico: pub.ap }, { publico: pub.rp })) throw new Error(`«${reel.title}» es para el público «${pub.rp}» y ${pub.connected_as || '@' + pub.handle} le habla a «${pub.ap}».`);
       const why = scheduleCheck({ reel_id: it.reel_id, account_id: it.account_id, scheduled_at: at }); if (why) throw new Error(`«${reel.title}»: ${why}`);
       ins.run(req.params.id, it.reel_id, it.account_id, at, it.options ? JSON.stringify(tiktokOptions(it.options)) : '');
     }
@@ -1794,10 +1797,10 @@ function aprender(r, wins, origin, texto = '') {
   for (const [variable, value] of Object.entries(vars)) {
     const n = pesos[variable] || 0;
     if (!n) continue;
-    run('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)', r.project_id, variable, value, wins * n, n, origin, r.publico || '');
+    run('INSERT INTO learnings (project_id, variable, value, network, wins, trials, origin, publico) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)', r.project_id, variable, value, wins * n, n, origin, publicosDeReel(r.publico)[0] || ''); // lo aprendido va al público con cuyo estilo se editó (el principal)
     log.push([variable, value, wins * n, n]);
   }
-  run('UPDATE reels SET learn_log = ? WHERE id = ?', JSON.stringify({ origin, publico: r.publico || '', filas: log }), r.id);
+  run('UPDATE reels SET learn_log = ? WHERE id = ?', JSON.stringify({ origin, publico: publicosDeReel(r.publico)[0] || '', filas: log }), r.id);
 }
 function desaprender(r) {
   const l = parseJson(get('SELECT learn_log FROM reels WHERE id = ?', r.id)?.learn_log);
@@ -1867,7 +1870,7 @@ const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036
 function votarPortada(reel, voto, origen = 'opinion_dueno') {
   const prev = reel.portada_voto || '', prevOrigen = reel.portada_voto_origen || 'opinion_dueno';
   if (prev === (voto || '')) return;
-  const rec = parseJson(reel.recipe) || {}, pid = reel.project_id, pub = reel.publico || '';
+  const rec = parseJson(reel.recipe) || {}, pid = reel.project_id, pub = publicosDeReel(reel.publico)[0] || '';
   // el estilo siempre; luz, plano y lado solo si la portada es Chango (las recetas viejas, sin estilo, eran todas Chango)
   const esChango = !rec.variables?.portada_estilo || rec.variables.portada_estilo === 'chango';
   const vars = Object.entries(rec.variables || {}).filter(([k, v]) => PORTADA_VARS.includes(k) && (esChango || !PORTADA_VARS_CHANGO.includes(k)) && typeof v === 'string' && v);

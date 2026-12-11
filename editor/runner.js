@@ -155,6 +155,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
       if (!(Number(fin_s) > Number(inicio_s) && Number(inicio_s) >= 0)) throw new Error(`El momento ${i + 1} tiene tiempos inválidos`);
       // el clip_id lleva el trabajo: reenviar el mismo crudo arma recortes nuevos que no chocan con los del envío anterior
       // un tramo compartido entre dos públicos: dos recortes «base~público» que ACM separa como versiones del mismo recorte
+      // los «par» quedan de trabajos viejos (un momento por público); los nuevos comparten con «comparte» y llevan el nombre de siempre
       const clip = datos.par && datos.publico ? `c${t.reel_id}-${t.id}-p${datos.par}~${datos.publico}` : `c${t.reel_id}-${t.id}-${i + 1}`;
       R.guardarMomento(t.id, i, clip, Number(inicio_s), Number(fin_s), datos, estado || 'elegido');
     });

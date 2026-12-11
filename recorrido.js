@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { als } from './trace.js';
+import { planFits } from './planner.js';
 import { withinWindow, reviewMode } from './rules.js';
 
 const APP = path.dirname(fileURLToPath(import.meta.url));
@@ -863,6 +864,9 @@ export function recorridoCases(sb) {
       const ej = await sb.box.editorApi('/api/editor/edicion', { ...base, clip_id: 'clip-pub-j', edicion_id: '0a1b2c3d-0000-4000-8000-000000000901', moment: { inicio_s: 1, fin_s: 9, publico: 'jovenes' } });
       const ex = await sb.box.editorApi('/api/editor/edicion', { ...base, clip_id: 'clip-pub-x', edicion_id: '0a1b2c3d-0000-4000-8000-000000000902', moment: { inicio_s: 1, fin_s: 9, publico: 'chicos' } });
       eq([ej.j?.publico, ex.j?.publico], ['jovenes', ''], 'la edición guarda el público válido');
+      const ec = await sb.box.editorApi('/api/editor/edicion', { ...base, clip_id: 'clip-pub-c', edicion_id: '0a1b2c3d-0000-4000-8000-000000000903', moment: { inicio_s: 1, fin_s: 9, publico: 'jovenes', comparte: 'mayores' } });
+      const ei = await sb.box.editorApi('/api/editor/edicion', { ...base, clip_id: 'clip-pub-i', edicion_id: '0a1b2c3d-0000-4000-8000-000000000904', moment: { inicio_s: 1, fin_s: 9, publico: 'jovenes', comparte: 'chicos' } });
+      eq([ec.j?.publico, ei.j?.publico], ['jovenes,mayores', 'jovenes'], 'un tramo compartido queda para los dos públicos (uno inventado no)');
       const vid = () => [[new Blob([fakeMp4(1080, 1920, 7)], { type: 'video/mp4' }), 'crudo-pub.mp4']];
       const cj = (await api('POST', `/api/projects/${c.p}/reels`, form({ kind: 'crudo', publico: 'jovenes', etiqueta: 'Beccar', files: vid() }), true)).j[0];
       const cx = (await api('POST', `/api/projects/${c.p}/reels`, form({ kind: 'crudo', publico: 'chicos', files: vid() }), true)).j[0];
@@ -901,6 +905,8 @@ export function recorridoCases(sb) {
       eq((await api('PUT', `/api/accounts/${acc.id}`, { publico: 'mayores' })).j?.publico, 'mayores', 'la cuenta le habla a mayores');
       const r = await api('POST', `/api/projects/${c.p}/posts`, { reel_id: ej.j.id, account_id: acc.id, scheduled_at: '2026-12-20 12:00' });
       eq([r.status, /público/.test(r.j?.error || '')], [400, true], 'una de jóvenes no va a la cuenta de mayores');
+      { const rc = await api('POST', `/api/projects/${c.p}/posts`, { reel_id: ec.j.id, account_id: acc.id, scheduled_at: '2026-12-20 12:00' }); eq([/público/.test(rc.j?.error || ''), /aprobado/.test(rc.j?.error || '')], [false, true], 'la compartida pasa el control de público hacia mayores (frena solo porque falta aprobarla)'); }
+      eq(planFits({ publico: 'mayores' }, { publico: 'jovenes,mayores' }) && !planFits({ publico: 'otros' }, { publico: 'jovenes,mayores' }), true, 'el reparto automático también la manda a los dos');
       await api('DELETE', `/api/accounts/${acc.id}`);
       // marca de los videos: color y largo en el proyecto, etiqueta en el crudo; al editor le llega todo junto
       eq((await api('PUT', `/api/projects/${c.p}`, { marca: { acento: 'verde' } })).status, 400, 'color inválido');
