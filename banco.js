@@ -903,21 +903,23 @@ function cases(video, sim) {
       f.spend['meta-3'] = 4; await marketingCycle(1, f.deps);
       eq(f.d.prepare('SELECT target_reach FROM promotions').get().target_reach, 25, 'alcance 50 × 0,5');
     }],
-    ['Telegram', 'Dos avisos iguales seguidos mandan 1 mensaje (el segundo, aunque sea otro día, se suprime dentro de 6 h); sin credenciales no manda nada; con token malo no filtra el token', async () => {
+    ['Telegram', 'Solo errores al bot; dos avisos iguales seguidos mandan 1 mensaje (el segundo, aunque sea otro día, se suprime dentro de 6 h); sin credenciales no manda nada; con token malo no filtra el token', async () => {
       const d = notifyFixture(), n0 = tgLog(sim).length, now = '2026-11-21 10:00';
-      eq(await alert_(d, 'falta_material', 1, 'Sin material para mañana.', TG), 1, 'primer aviso anotado');
+      eq(await alert_(d, 'falla', 1, 'No se pudo publicar.', TG), 1, 'primer aviso anotado');
       eq(tgLog(sim).length - n0, 1, 'un mensaje');
       const msg = JSON.parse(tgLog(sim).at(-1).slice(9));
-      eq(msg, { chat: '777', text: '[Club Mock] Sin material para mañana.' }, 'mensaje en español con el nombre del proyecto');
+      eq(msg, { chat: '777', text: '[Club Mock] No se pudo publicar.' }, 'mensaje en español con el nombre del proyecto');
       d.exec("UPDATE alerts SET at = '2026-11-21 10:00:00', sent_at = '2026-11-21 10:00:00'"); // se fija la hora para que el resto sea determinista
-      eq(addAlert(d, 'falta_material', 1, 'Sin material para mañana.', '2026-11-21 10:05:00'), null, 'el mismo día no se anota dos veces');
-      d.prepare("INSERT INTO alerts (project_id, kind, text, at) VALUES (1, 'falta_material', 'otra vez', '2026-11-21 11:30:00')").run(); // otro registro, dentro de las 6 h
+      eq(addAlert(d, 'falla', 1, 'No se pudo publicar.', '2026-11-21 10:05:00'), null, 'el mismo día no se anota dos veces');
+      d.prepare("INSERT INTO alerts (project_id, kind, text, at) VALUES (1, 'falla', 'otra vez', '2026-11-21 11:30:00')").run(); // otro registro, dentro de las 6 h
       const r = await flushAlerts(d, { ...TG, now: '2026-11-21 11:31' });
       eq([r.sent, r.suppressed, tgLog(sim).length - n0], [0, 1, 1], 'dentro de 6 h se suprime');
-      d.prepare("INSERT INTO alerts (project_id, kind, text, at) VALUES (1, 'falta_material', 'a las 7 h', '2026-11-21 17:30:00')").run();
+      d.prepare("INSERT INTO alerts (project_id, kind, text, at) VALUES (1, 'falla', 'a las 7 h', '2026-11-21 17:30:00')").run();
       eq((await flushAlerts(d, { ...TG, now: '2026-11-21 17:31' })).sent, 1, 'pasadas 6 h vuelve a avisar');
       d.prepare("INSERT INTO alerts (project_id, kind, text, at) VALUES (1, 'tope', 'otro tipo', '2026-11-21 17:32:00')").run();
       eq((await flushAlerts(d, { ...TG, now: '2026-11-21 17:33' })).sent, 1, 'otro tipo no se suprime');
+      for (const k of ['falta_material', 'resumen_diario', 'informe_semanal', 'rival_explota']) d.prepare("INSERT INTO alerts (project_id, kind, text, at) VALUES (1, ?, 'no va al bot', '2026-11-21 17:34:00')").run(k);
+      eq([(await flushAlerts(d, { ...TG, now: '2026-11-21 17:35' })).sent, tgLog(sim).length - n0], [0, 3], 'falta de material, resúmenes, informe y rivales no van al bot');
       // sin credenciales no hace nada y los avisos quedan para cuando se configure
       const sin = notifyFixture(); addAlert(sin, 'tope', 1, 'sin telegram', '2026-11-21 10:00:00');
       eq([await flushAlerts(sin, { token: '', chat: '', now }), sin.prepare('SELECT sent_at FROM alerts').get().sent_at], [{ sent: 0, suppressed: 0, failed: 0 }, null], 'sin credenciales no hace nada');

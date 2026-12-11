@@ -8,6 +8,9 @@ import { addAlert } from './alerts.js';
 import { learningsSummary } from './memory.js';
 
 export const DEDUPE_HOURS = 6;
+// El bot es para el acceso por SSH y los errores importantes (publicación que falla, cuenta caída, editor trabado, red bloqueada, gasto raro):
+// estos avisos quedan anotados pero no se mandan por Telegram (pedido de Gero, 11/12).
+export const SILENT_KINDS = new Set(['falta_material', 'resumen_diario', 'informe_semanal', 'rival_explota']);
 export const MAX_AGE_HOURS = 24;       // un aviso que no se pudo mandar en 24 h ya no sirve: se deja
 export const STALE_EDITOR_HOURS = 24;  // un crudo así de tiempo en una etapa del editor es un aviso
 export const EDITOR_BUSY = ['en_cola', 'transcribiendo', 'mirando', 'buscando_momentos', 'editando', 'revisando'];
@@ -38,6 +41,7 @@ export async function flushAlerts(db, deps = {}) {
   const recent = db.prepare("SELECT 1 FROM alerts WHERE project_id IS ? AND kind = ? AND dedupe_key = ? AND sent_at GLOB '2*' AND sent_at >= ? AND id != ?");
   const mark = db.prepare('UPDATE alerts SET sent_at = ? WHERE id = ?');
   for (const a of rows) {
+    if (SILENT_KINDS.has(a.kind)) { mark.run('silenciada', a.id); out.suppressed++; continue; }
     if (recent.get(a.project_id ?? null, a.kind, a.dedupe_key || '', shift(now, -DEDUPE_HOURS), a.id)) { mark.run('suprimida', a.id); out.suppressed++; continue; }
     try {
       await sendTelegram(token, chat, `${a.name ? `[${a.name}] ` : ''}${a.text}`);
