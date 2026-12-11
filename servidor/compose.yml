@@ -37,7 +37,7 @@ services:
     image: searxng/searxng:latest
     restart: unless-stopped
     environment:
-      - SEARXNG_SECRET=${SEARXNG_SECRET:-cambiar}
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?falta SEARXNG_SECRET en /opt/acm/.env}
     volumes: [./src/acm/editor/searxng/settings.yml:/etc/searxng/settings.yml:ro]
     mem_limit: 384m
   cloudflared:

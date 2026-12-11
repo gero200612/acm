@@ -3,7 +3,7 @@
 # (bot ACM, como mucho 1 aviso por hora por servicio) y avisa cuando vuelve. Estado en /var/lib/acm-vigilar.
 . /opt/acm/env/backup.env
 E=/var/lib/acm-vigilar; mkdir -p $E
-aviso() { curl -fsS -m 20 "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" -d chat_id="$TELEGRAM_CHAT_ID" --data-urlencode text="[ACM servidor] $1" >/dev/null || true; }
+aviso() { curl -fsS -m 20 -K <(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TELEGRAM_BOT_TOKEN") -d chat_id="$TELEGRAM_CHAT_ID" --data-urlencode text="[ACM servidor] $1" >/dev/null || true; }
 revisar() { # nombre, ok(0/1)
   local n=$1 ok=$2 f=$E/$1
   if [ "$ok" = 0 ]; then
