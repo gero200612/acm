@@ -5,7 +5,7 @@ Hoy ACM (panel y base) corre en el VPS de OVH con Coolify, y el editor + el Estu
 Esta semana entra el pago: se compra el servidor y se muda todo.
 
 ## 1. Comprar y dar acceso
-- [ ] [Gero] Comprar el servidor del editor (referencia: Contabo Cloud VPS 30, 8 núcleos, 24 GB; CPU alcanza para Whisper, el encuadre y Remotion). Separado del de Efaysto
+- [x] [Gero] Comprar el servidor del editor (referencia: Contabo Cloud VPS 30, 8 núcleos, 24 GB; CPU alcanza para Whisper, el encuadre y Remotion). Separado del de Efaysto — cambiado: Cloud VPS 6 (6 núcleos, 12 GB, 200 GB SSD, UE, mensual), vmi3837070, 77.216.250.0, comprado 11/12
 - [ ] [Gero] Acceso como los demás: SSH solo por la VPN, con clave + «Autorizar» en Telegram; Claude avisa antes de cada ssh
 - [ ] [Claude] Base del sistema: actualizaciones, firewall (solo 80/443 públicos o nada si va todo por túnel), Docker, usuario sin root para los servicios
 
@@ -23,7 +23,7 @@ Esta semana entra el pago: se compra el servidor y se muda todo.
 - [ ] [Claude] Mudar desde la laptop la base del editor y el banco de fondos (`~/.cache/acm-local/editor`) para no perder pedidos de rehacer ni fotos ya elegidas
 
 ## 4. ACM apunta al servidor nuevo
-- [ ] [Gero] Crear el bucket R2 `acm-media` (CORS para acm.punchi.dev + token) y cargar `ACM_R2_*` en `~/.sincro/acm-apps.env`
+- [x] [Gero] Crear el bucket R2 `acm-media` (CORS para acm.punchi.dev + token) y cargar `ACM_R2_*` en `~/.sincro/acm-apps.env` — hecho 11/12 (CORS también acm.ar/www.acm.ar, token solo de ese bucket), cargado en Coolify con apps.py junto con TELEGRAM_*
 - [ ] [Gero] Cargar `EDITOR_URL`, `EDITOR_PUBLIC_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y correr `vps/apps.py`
 - [ ] [Claude] Salud: `GET /v1/salud` del Estudio, `/health` del editor, `/api/health` de ACM y `GET /api/editor/aprendizajes/<id>` con el token → 200
 - [ ] [Claude] Un crudo real de punta a punta en el servidor nuevo (transcribir → momentos → editar → portada → Para aprobar) y un rehacer con tiempo
