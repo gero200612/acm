@@ -24,7 +24,11 @@ export function crearEstudio({ url, empresa, clave, intervaloMs = 2000, esperaMa
   const pedir = async (method, ruta, body) => {
     if (!base) throw new Error('Falta ESTUDIO_URL');
     const r = await fetchFn(base + ruta, { method, headers: headers(body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
-    if (!r.ok) throw new Error(`El Estudio respondió ${r.status} en ${method} ${ruta}`);
+    if (!r.ok) {
+      // el motivo (p. ej. qué campo rechazó el esquema) queda en el error de la edición, así se ve en el registro y en ACM
+      let motivo = ''; try { const j = await r.json(); motivo = (j.errores || []).map((e) => `${e.ruta}: ${e.mensaje}`).join('; ') || j.error || ''; } catch {}
+      throw new Error(`El Estudio respondió ${r.status} en ${method} ${ruta}${motivo ? ` (${String(motivo).slice(0, 300)})` : ''}`);
+    }
     return r.json();
   };
   async function esperar(ruta, alAvanzar) {

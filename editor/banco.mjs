@@ -1199,6 +1199,14 @@ casos.push(
     yes(logs.length === 1 && logs[0].includes('sin portada chango'), 'el motivo se registra');
     eq(paraEstudio(cero[0]).portada_motivo, undefined, 'el motivo no viaja al Estudio');
   }],
+  ['Portadas', 'Portada con IA: la descripción de la escena queda para ACM pero NO viaja al Estudio (su esquema es estricto: con ella rechazaba la edición con 422)', async () => {
+    const referencia = { lugar: 'san isidro', imagen_url: '', pagina_url: '', fuente: 'IA', licencia: '', descripcion: 'vecinos de noche en calle de barrio' };
+    const receta = { subtitulos: 'recuadro', portada: { texto: 'DE NOCHE', estilo: 'titular', chango: { fondo_url: 'https://editor.acm.ar/fondos/x.jpg', fondo_tipo: 'ia', linea1: 'YA NO', linea2: 'SALIR', lado: 'der', nombre: 'N', referencia } } };
+    const e = paraEstudio(receta);
+    eq(Object.keys(e.portada.chango.referencia).sort(), ['fuente', 'imagen_url', 'licencia', 'lugar', 'pagina_url'], 'al Estudio: solo las 5 claves que acepta');
+    eq(receta.portada.chango.referencia.descripcion, 'vecinos de noche en calle de barrio', 'la receta original (la que ve ACM) conserva la descripción');
+    eq(paraEstudio({ portada: { texto: 'X' } }).portada, { texto: 'X' }, 'sin chango, la portada viaja igual');
+  }],
   ['Portadas', 'Si el tema no es un lugar: con territorio se usa una escena; sin territorio y sin lugar nombrado, sin chango y sin buscar nada', async () => {
     const esc = { tipo: 'escena', lugar: 'patrullero en calle arbolada de Boulogne', escena: 'a police car on a tree-lined street', consultas: ['calle arbolada Boulogne'] };
     const conT = mundoPortada({ decision: esc });

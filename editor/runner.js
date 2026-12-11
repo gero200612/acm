@@ -20,7 +20,18 @@ import { usoDelTrabajo, resumirUso } from './claude.js';
 
 // lo que el Estudio no conoce (su esquema es estricto) se saca antes de mandarle la receta
 const META_RECETA = ['explora', 'caption', 'hashtags', 'variables', 'portada_motivo', 'cortes_pedidos'];
-export const paraEstudio = (receta) => Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !META_RECETA.includes(k)));
+// la referencia de la foto de portada: el Estudio acepta solo estas claves; la descripción de la escena con IA queda para ACM
+const REFERENCIA_ESTUDIO = ['lugar', 'imagen_url', 'pagina_url', 'fuente', 'licencia'];
+const portadaParaEstudio = (p) => {
+  if (!p?.chango?.referencia) return p;
+  const referencia = Object.fromEntries(REFERENCIA_ESTUDIO.map((k) => [k, String(p.chango.referencia[k] ?? '')]));
+  return { ...p, chango: { ...p.chango, referencia } };
+};
+export const paraEstudio = (receta) => {
+  const r = Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !META_RECETA.includes(k)));
+  if (r.portada) r.portada = portadaParaEstudio(r.portada);
+  return r;
+};
 // a ACM va la receta con el estilo de portada que SALIÓ (si Chango no pudo, se aprende del titular que salió en su lugar)
 const paraAcm = (receta, resultado) => {
   const r = Object.fromEntries(Object.entries(receta || {}).filter(([k]) => !['caption', 'hashtags'].includes(k)));
