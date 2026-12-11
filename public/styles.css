@@ -1492,7 +1492,7 @@ kbd { font: 600 11px var(--sans); border: 1px solid var(--line); border-radius: 
   .tabs a { padding: 0 10px; font-size: 13.5px; gap: 6px; }
   .tabs a .count { padding: 1px 6px; font-size: 11px; }
 }
-.ap-ed video, .cm-ed video { width: auto; max-width: 100%; height: min(64vh, 600px); aspect-ratio: 9 / 16; object-fit: contain; margin: 0 auto; display: block; } /* vertical siempre: con alto máximo el ancho se acomoda (antes quedaba casi cuadrado y recortado) */
+.ap-ed video, .cm-ed video { width: min(100%, calc(min(64vh, 600px) * 9 / 16)); max-width: 100%; height: auto; aspect-ratio: 9 / 16; object-fit: contain; margin: 0 auto; display: block; } /* vertical siempre: con alto máximo el ancho se acomoda (antes quedaba casi cuadrado y recortado) */
 .ver-cel { align-self: center; }
 .cel-dlg { padding: 0; border: 0; background: transparent; max-height: 100vh; overflow: visible; }
 .cel-dlg::backdrop { background: rgba(10,10,12,.88); }
@@ -1715,3 +1715,25 @@ kbd { font: 600 11px var(--sans); border: 1px solid var(--line); border-radius: 
 }
 .ap-ia { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 6px; }
 .h3 { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+
+/* Cuentas en iPad y celular: el selector de público no se aplasta a una letra y la fila deja ver Pausar y Borrar */
+table.list select.ac-pub { min-width: 130px; max-width: 180px; }
+@media (max-width: 1100px) { table.list .ac-cuando { display: none; } }
+@media (max-width: 900px) {
+  .ac-table thead { display: none; }
+  .ac-table, .ac-table tbody { display: block; }
+  table.list.ac-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 0; border-bottom: 1px solid var(--line-2); }
+  .ac-table tr:last-child { border-bottom: 0; }
+  table.list.ac-table td { padding: 0; border: 0; }
+  .ac-table td:first-child { flex: 1 1 100%; }
+  .ac-table td.ac-seg { display: none; }
+  .ac-table td:last-child { margin-left: auto; white-space: nowrap; }
+}
+/* videos borrados por la limpieza: se ve la portada o la miniatura guardada, con la etiqueta encima */
+.reel-link > img { display: block; width: 100%; aspect-ratio: 9/16; object-fit: cover; filter: grayscale(.5) brightness(.75); }
+.gone.over { position: absolute; inset: auto 0 0 0; aspect-ratio: auto; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; padding: 28px 10px 12px; }
+.gone.over span { color: rgba(255,255,255,.8); }
+.cd-thumb > img { filter: grayscale(.5) brightness(.75); }
+.cd-gone.over { position: absolute; left: 8px; bottom: 8px; height: auto; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,.7); color: #fff; }
+.gone-pic img { display: block; width: 100%; max-height: 520px; aspect-ratio: 9/16; object-fit: cover; border-radius: 10px 10px 0 0; filter: grayscale(.5) brightness(.75); }
+.gone.tall.after { aspect-ratio: auto; border-radius: 0 0 10px 10px; }

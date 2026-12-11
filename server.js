@@ -127,6 +127,7 @@ if (!cols('reels').includes('descripcion')) db.exec("ALTER TABLE reels ADD COLUM
 if (!cols('reels').includes('buscar')) db.exec("ALTER TABLE reels ADD COLUMN buscar TEXT DEFAULT ''");
 // vista liviana para mirar en la app ('' = pendiente, '-' = no hace falta o no se pudo; el original sigue siendo el que se publica)
 if (!cols('reels').includes('preview')) db.exec("ALTER TABLE reels ADD COLUMN preview TEXT DEFAULT ''");
+if (!cols('reels').includes('thumb')) db.exec("ALTER TABLE reels ADD COLUMN thumb TEXT DEFAULT ''"); // foto chica que queda cuando la limpieza borra el video
 if (!cols('reels').includes('editor_edition_id')) db.exec('ALTER TABLE reels ADD COLUMN editor_edition_id TEXT');
 // rehacer a pedido: redo = '' | 'pedido' (el editor la está rehaciendo) | 'hecho' (llegó la versión nueva) | 'error'; redo_pedido = lo que pidió la persona
 if (!cols('reels').includes('redo')) db.exec("ALTER TABLE reels ADD COLUMN redo TEXT DEFAULT ''");
@@ -541,6 +542,22 @@ const dropFile = async (r) => {
   else { rmFile(r.file); rmFile(prev); }
 };
 
+// Miniatura: antes de que la limpieza borre un video se guarda un cuadro en JPG (~30 KB, en el disco), así la tarjeta
+// sigue mostrando de qué era en vez de un recuadro gris. Si ya tiene portada no hace falta.
+async function hacerMiniatura(r) {
+  if (!r?.file || r.cover || r.thumb) return;
+  const usar = r.preview && r.preview !== '-' ? r.preview : r.file;
+  const nombre = `${path.parse(r.file).name}.thumb.jpg`, dest = path.join(UPLOADS, nombre), tmp = path.join(UPLOADS, `tmp-thumb-${r.id}-${path.basename(usar)}`);
+  try {
+    const src = r.storage === 'r2' ? await r2Download(usar, tmp) : path.join(UPLOADS, path.basename(usar));
+    if (!fs.existsSync(src)) return;
+    const fmt = formatoSeguro(src); if (!fmt) return;
+    await correr('nice', ['-n', '15', 'ffmpeg', '-y', '-threads', '1', '-ss', '0.5', ...entradaSegura(src, fmt), '-frames:v', '1', '-vf', "scale=-2:'min(640,ih)'", '-q:v', '5', dest]);
+    run('UPDATE reels SET thumb = ? WHERE id = ?', nombre, r.id);
+  } catch (e) { fs.rmSync(dest, { force: true }); console.error(`miniatura del reel ${r.id}: ${e.message}`); }
+  finally { fs.rmSync(tmp, { force: true }); }
+}
+
 // Vista liviana: los crudos de la cámara (HEVC, ~70 Mbps) y las ediciones (~13 Mbps) no se pueden mirar fluido en el navegador.
 // Un trabajo en segundo plano, de a uno, hace una copia 720p chica (≤ 2,5 Mbps) solo para mirar en la app; para publicar se usa el original.
 const PREVIEW_ARGS = ['-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale=-2:'min(1280,ih)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-maxrate', '2500k', '-bufsize', '5000k', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart'];
@@ -832,7 +849,7 @@ app.delete('/api/projects/:id', (req, res) => {
   // con anuncios corriendo, borrar el proyecto los dejaría gastando sin nadie que los controle
   const vivos = get("SELECT count(*) n FROM promotions WHERE project_id = ? AND status IN ('activa', 'pendiente')", p.id).n;
   if (vivos) return res.status(409).json({ error: `El proyecto tiene ${vivos} ${vivos === 1 ? 'anuncio activo' : 'anuncios activos'}: pausá la pauta primero (apagá las redes o dejá el presupuesto en 0 y esperá al próximo ciclo).` });
-  all('SELECT file, storage, preview FROM reels WHERE project_id = ?', p.id).forEach((r) => dropFile(r));
+  all('SELECT file, storage, preview, thumb FROM reels WHERE project_id = ?', p.id).forEach((r) => { dropFile(r); rmFile(r.thumb); });
   rmFile(p.photo);
   run('DELETE FROM projects WHERE id = ?', p.id);
   res.json({ ok: true });
@@ -1147,7 +1164,7 @@ async function cleanup(days = RETENTION_DAYS) {
     WHERE pr.demo = 0 AND r.archived_at = '' AND r.kind = 'crudo' AND r.created_at <= datetime('now', ?)
       AND ((SELECT max(created_at) FROM reels e WHERE e.source_id = r.id) <= datetime('now', ?)
         OR (NOT EXISTS (SELECT 1 FROM reels e WHERE e.source_id = r.id) AND r.created_at <= datetime('now', ?)))`, ago(days), ago(days), ago(days * 2));
-  for (const r of [...ed, ...cr]) { await dropFile(r); run('UPDATE reels SET archived_at = ? WHERE id = ?', localNow(), r.id); }
+  for (const r of [...ed, ...cr]) { await hacerMiniatura(r); await dropFile(r); run('UPDATE reels SET archived_at = ? WHERE id = ?', localNow(), r.id); }
   if (ed.length || cr.length) console.log(`[limpieza] ${ed.length} ediciones y ${cr.length} crudos sin archivo (más de ${days} días)`);
   return { ediciones: ed.length, crudos: cr.length };
 }
@@ -1186,7 +1203,7 @@ app.put('/api/reels/:id', (req, res) => {
 async function borrarReels(rows) {
   const ids = new Set(rows.map((r) => r.id));
   for (const r of rows.filter((x) => x.kind === 'crudo')) for (const e of all('SELECT * FROM reels WHERE source_id = ?', r.id)) if (!ids.has(e.id)) { ids.add(e.id); rows.push(e); }
-  for (const r of rows) { await dropFile(r); run('DELETE FROM reels WHERE id = ?', r.id); }
+  for (const r of rows) { await dropFile(r); rmFile(r.thumb); run('DELETE FROM reels WHERE id = ?', r.id); }
   return rows.length;
 }
 app.delete('/api/reels/:id', async (req, res) => {

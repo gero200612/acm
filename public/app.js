@@ -538,6 +538,8 @@ function portadaBlock(r0) {
     ${ia && !url(ref?.imagen_url) ? `<div class="ap-ia"><span class="chip nodot">Generada con IA</span>${ref?.descripcion ? `<span class="small muted">${esc(ref.descripcion)}</span>` : ''}</div>` : ''}
     ${url(ref?.imagen_url) ? `<a class="ap-ref" href="${url(ref.pagina_url) || url(ref.imagen_url)}" target="_blank" rel="noopener noreferrer"><img src="${url(ref.imagen_url)}" alt="Foto de referencia" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'"><span class="small muted">Foto de referencia${ref.lugar ? `: ${esc(ref.lugar)}` : ''}${ref.fuente || ref.licencia ? `<br>${[ref.fuente, ref.licencia].filter(Boolean).map(esc).join(' · ')}` : ''}</span></a>` : ''}</div>`;
 }
+// video ya borrado por la limpieza: su portada o la miniatura que se guardó antes de borrarlo, con la etiqueta encima
+const goneImg = (r) => (r.cover || r.thumb ? `<img src="/media/${esc(r.cover || r.thumb)}" alt="" loading="lazy">` : '');
 const coverOf = (r) => (r.cover ? `<img src="/media/${esc(r.cover)}" alt="" loading="lazy">` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted playsinline></video>`);
 function aprobarView() {
   const p = state.project, R = state.review || { clips: [], rehaciendo: [], pending: 0, review_mode: p.review_mode };
@@ -757,14 +759,14 @@ function cuentasView() {
     <td>${a.network === 'tiktok' && a.status === 'conectada'
       ? `<button class="handle handle-btn" data-act="tt-videos" title="Ver los videos de la cuenta">${netBadge(a.network)}<div>${esc(accName(a))}<small>${NETS[a.network].name} · ver videos</small></div></button>`
       : `<div class="handle">${netBadge(a.network)}<div class="${a.connected_as ? '' : 'muted'}">${esc(accName(a))}<small>${NETS[a.network].name}</small></div></div>`}</td>
-    ${state.project.publicos?.length ? `<td><select class="input sm" data-act="acc-pub" aria-label="Público de la cuenta"><option value="">Cualquiera</option>${state.project.publicos.map((x) => `<option value="${esc(x.clave)}" ${a.publico === x.clave ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></td>` : ''}
-    <td class="r num">${a.connected_as ? fmt(a.followers) : '—'}</td>
+    ${state.project.publicos?.length ? `<td><select class="input sm ac-pub" data-act="acc-pub" aria-label="Público de la cuenta"><option value="">Cualquiera</option>${state.project.publicos.map((x) => `<option value="${esc(x.clave)}" ${a.publico === x.clave ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></td>` : ''}
+    <td class="r num ac-seg">${a.connected_as ? fmt(a.followers) : '—'}</td>
     <td><span class="chip s-${a.status}" ${a.status === 'error' ? `title="${esc(a.last_error)}"` : ''}>${ACC_STATUS[a.status] || esc(a.status)}</span></td>
-    <td class="small muted">${a.last_checked_at ? new Date(a.last_checked_at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+    <td class="small muted ac-cuando">${a.last_checked_at ? new Date(a.last_checked_at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
     <td class="r nowrap">${a.manual ? '<button class="btn sm primary" data-act="manual-account">Cargar datos</button>' : `<button class="btn sm ${a.status === 'conectada' ? '' : 'primary'}" data-act="connect-account">${a.status === 'conectada' ? 'Ver conexión' : 'Conectar'}</button>`}
       <button class="icon-btn" data-act="pause-account" title="${a.status === 'pausada' ? 'Reanudar' : 'Pausar'}">${icon(a.status === 'pausada' ? 'play' : 'pause', 16)}</button><button class="icon-btn danger" data-act="del-account" title="Borrar">${icon('trash', 16)}</button></td>
   </tr>`;
-  const tabla = (L, conPublico) => `<div class="table-wrap"><table class="list"><thead><tr><th>Cuenta</th>${conPublico ? '<th>Público</th>' : ''}<th class="r">Seguidores</th><th>Conexión</th><th>Última prueba</th><th></th></tr></thead><tbody>${L.map(fila).join('')}</tbody></table></div>`;
+  const tabla = (L, conPublico) => `<div class="table-wrap"><table class="list ac-table"><thead><tr><th>Cuenta</th>${conPublico ? '<th>Público</th>' : ''}<th class="r">Seguidores</th><th>Conexión</th><th class="ac-cuando">Última prueba</th><th></th></tr></thead><tbody>${L.map(fila).join('')}</tbody></table></div>`;
   const table = A.length ? tabla(A, state.project.publicos?.length) : `<div class="empty"><h2 class="h2">Sin cuentas todavía</h2><p>Elegí una red a la derecha para agregar la primera.</p></div>`;
   // Cuentas de prueba aisladas: solo administradores generales
   const prueba = isGeneral() ? `<section class="card ac-prueba"><div class="card-head"><div><h2 class="h2">Cuentas de prueba aisladas</h2>
@@ -885,7 +887,7 @@ function crudoCard(r) {
   const gen = state.me?.role === 'general', T = crudoTree(r), st = r.status === 'error' ? 's-error' : 'nodot', fecha = cuando(new Date(String(r.created_at || '').replace(' ', 'T') + 'Z'));
   const href = `#/p/${state.project.id}/reel/${r.id}`, ok = state.reels.filter((x) => x.source_id === r.id && x.review === 'aprobado').length;
   return `<article class="cd ${selOn() && state.sel.has(r.id) ? 'sel' : ''}" data-id="${r.id}">
-    <a class="cd-thumb" href="${href}">${r.archived_at ? '<span class="cd-gone">Video borrado</span>' : coverOf(r)}<span class="cd-tag">Crudo</span></a>
+    <a class="cd-thumb" href="${href}">${r.archived_at ? `${goneImg(r)}<span class="cd-gone${goneImg(r) ? ' over' : ''}">Video borrado</span>` : coverOf(r)}<span class="cd-tag">Crudo</span></a>
     <div class="cd-body">
       <a class="cd-title" href="${href}">${esc(r.descripcion || r.title)}</a>
       <div class="cd-meta">${r.etiqueta ? `<span class="chip nodot">${icon('home', 12)} ${esc(r.etiqueta)}</span>` : ''}<span class="small muted">Subido ${esc(fecha)}</span></div>
@@ -957,7 +959,7 @@ function reelsView() {
   </aside>`;
   const filt = `<div class="kn-chips rl-filter">${[['todos', 'Todos', ALL.length], ['listo', 'Listos', ALL.filter((r) => r.kind !== 'crudo').length], ['crudo', 'Crudos', ALL.filter((r) => r.kind === 'crudo').length]].map(([k, l, n]) => `<button type="button" data-act="reel-filter" data-k="${k}" aria-pressed="${F === k}">${l} <b>${n}</b></button>`).join('')}</div>`;
   const cardListo = (r) => `<article class="reel ${selOn() && state.sel.has(r.id) ? 'sel' : ''}" data-id="${r.id}">
-    <a class="reel-link" href="#/p/${state.project.id}/reel/${r.id}" title="Ver en qué cuentas está">${r.archived_at ? `<div class="gone">Video borrado<span>se publicó hace más de ${state.storage?.retentionDays ?? 7} días</span></div>` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted playsinline></video>`}<span class="reel-ver">Ver dónde está</span></a>
+    <a class="reel-link" href="#/p/${state.project.id}/reel/${r.id}" title="Ver en qué cuentas está">${r.archived_at ? `${goneImg(r)}<div class="gone${goneImg(r) ? ' over' : ''}">Video borrado<span>se publicó hace más de ${state.storage?.retentionDays ?? 7} días</span></div>` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" muted playsinline></video>`}<span class="reel-ver">Ver dónde está</span></a>
     <div class="body">
       <input class="title" value="${esc(r.title)}" data-act="reel-title" aria-label="Título">
       <div class="meta">${reelChip(r)}<span>${mb(r.size)}</span></div>
@@ -1500,7 +1502,7 @@ function reelDetailView() {
   return `<div class="rd">
     <aside class="card rd-side">
       <div class="rd-acts"><a class="btn sm rd-back" href="#/p/${p.id}/reels" ${r.kind === 'crudo' ? 'data-act="volver-crudos"' : ''}>${icon('left', 16)} ${r.kind === 'crudo' ? 'Volver a crudos' : 'Volver a videos'}</a>${r.archived_at ? '' : `<a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">${icon('up', 15)} Descargar</a>`}</div>
-      ${r.archived_at ? `<div class="gone tall">Video borrado del almacenamiento<span>Quedan el texto y las publicaciones. Para volver a usarlo, subilo de nuevo.</span></div>` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" controls playsinline></video>`}
+      ${r.archived_at ? `${goneImg(r) ? `<div class="gone-pic">${goneImg(r)}</div>` : ''}<div class="gone tall${goneImg(r) ? ' after' : ''}">Video borrado del almacenamiento<span>Quedan el texto y las publicaciones. Para volver a usarlo, subilo de nuevo.</span></div>` : `<video src="${esc(vsrc(r))}#t=0.5" preload="metadata" controls playsinline></video>`}
       <h2 class="h2">${esc(r.title)}</h2>
       ${r.kind === 'crudo' ? '' : portadaBlock(r)}
       <p class="small muted">${reelState(r)[1]} · ${mb(r.size)} · subido el ${fmtDate(r.created_at)}</p>
