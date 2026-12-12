@@ -665,8 +665,8 @@ const estiloNuevo = (x) => (x === 'karaoke' ? 'recuadro' : x);
 //   adultos: ritmo medio y estable, largo medio, frase o grande.
 //   mayores: más pausado, largo medio o completo, subtítulos grandes y de alto contraste sin animar, música baja o sin, arranque directo.
 const ESTILO_POR_TIPO = {
-  jovenes: { ritmo: ['rapido'], largo: ['corto', 'medio'], subtitulos: ['recuadro', 'chango', 'grande'], musica: ['energico'], gancho: ['pregunta', 'directo'] },
-  adultos: { ritmo: ['normal', 'rapido'], largo: ['medio'], subtitulos: ['frase', 'grande'], musica: ['calido', 'energico'], gancho: ['directo', 'adelanto'] },
+  jovenes: { ritmo: ['rapido'], largo: ['corto', 'medio'], subtitulos: ['recuadro', 'chango', 'grande'], musica: ['energico'], gancho: ['mejor', 'pregunta', 'directo'] },
+  adultos: { ritmo: ['normal', 'rapido'], largo: ['medio'], subtitulos: ['frase', 'grande'], musica: ['calido', 'energico'], gancho: ['mejor', 'directo', 'adelanto'] },
   mayores: { ritmo: ['normal', 'lento'], largo: ['medio', 'completo'], subtitulos: ['grande', 'frase'], musica: ['calido', 'sin'], gancho: ['directo'] },
 };
 // públicos del proyecto: [{clave, nombre, descripcion, tipo, estilo}] (hasta 6). La clave sale del nombre; sin estilo a mano, el del tipo.

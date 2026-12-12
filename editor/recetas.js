@@ -261,12 +261,14 @@ export function construirReceta({ v, momento, palabras = [], textos, marca = {},
   return {
     gancho, subtitulos: v.subtitulos, karaoke: v.karaoke !== false,
     musica: v.musica === 'sin' ? null : { clima: v.musica, volumen: VOLUMEN },
-    ritmo: v.ritmo, zoom: false, // sin acercamientos automáticos (el equipo de Posse: «se zumea solo»)
+    // acercamiento automático suave (planos 100 % / 112 % del Estudio) solo en la versión que lo trae: el equipo de Posse pidió sacarlo («se zumea solo»)
+    // y Gero (11/12) lo quiere en 1 de las 3 para comparar; las aprobaciones dicen si sirve
+    ritmo: v.ritmo, zoom: v.zoom === true,
     largo_s, portada: (() => { const texto = cartelCorto(textos.portada_texto) || cartelCorto(momento.datos?.tema) || 'Mirá esto'; return { segundo_s: r1(largo_s * POS_PORTADA[v.largo]), texto, ...portadaDeEstilo(v.portada_estilo, textos, palabras, texto) }; })(),
     explora: v.explora,
     ...(Object.keys(mr).length ? { marca: mr } : {}),
     ...(v.transicion ? { transicion: v.transicion } : {}),
-    variables: { gancho: tipo, subtitulos: v.subtitulos, musica: v.musica, ritmo: v.ritmo, largo: v.largo, ...(v.transicion ? { transicion: v.transicion } : {}), portada_luz: v.portada_luz, portada_plano: v.portada_plano, portada_lado: v.portada_lado, ...(v.portada_estilo ? { portada_estilo: v.portada_estilo } : {}), karaoke: v.karaoke !== false ? 'con' : 'sin' },
+    variables: { gancho: tipo, subtitulos: v.subtitulos, musica: v.musica, ritmo: v.ritmo, largo: v.largo, ...(v.transicion ? { transicion: v.transicion } : {}), portada_luz: v.portada_luz, portada_plano: v.portada_plano, portada_lado: v.portada_lado, ...(v.portada_estilo ? { portada_estilo: v.portada_estilo } : {}), karaoke: v.karaoke !== false ? 'con' : 'sin', zoom: v.zoom === true ? 'con' : 'sin' },
     caption: String(textos.caption || '').trim(), hashtags: textos.hashtags,
   };
 }
@@ -302,7 +304,9 @@ export function crearArmarRecetas({ claude, modelo = MODELOS.textos, portadas = 
     try { textos = validarTextos(await claude.estructurado(pedido)); }
     catch (e) { if (/^Falta ANTHROPIC/.test(e.message)) throw e; textos = validarTextos(await claude.estructurado(pedido)); } // un reintento
     const usadas = [];
-    const recetas = vars.map((v, i) => {
+    const conZoom = Math.abs(Number(momento.idx ?? momento.id ?? 0)) % vars.length; // una de las 3, rotando entre momentos
+    const recetas = vars.map((v0, i) => {
+      const v = { ...v0, zoom: i === conZoom };
       const frase = GANCHOS_CON_ADELANTO.includes(v.gancho) && candidatas.length ? elegirFrase(candidatas, textos[i].frase_gancho, usadas) : undefined;
       if (frase) usadas.push(frase);
       return construirReceta({ v, momento, palabras, textos: textos[i], marca, frase });

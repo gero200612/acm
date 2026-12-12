@@ -975,8 +975,10 @@ casos.push(
       const gs = rs.map((r) => r.variables.gancho);
       yes(gs.includes('pregunta') && gs.includes('mejor') && gs.every((g) => ['pregunta', 'mejor'].includes(g)), `mejor y pregunta, nunca las 3 iguales ni directo (semilla ${semilla}): ${gs}`);
       eq(gs.filter((g) => g === 'mejor').length, semilla % 2 === 0 ? 2 : 1, `alterna entre momentos (semilla ${semilla})`);
+      // zoom suave (punch-in automático del Estudio) en UNA de las 3 versiones, rotando entre momentos (Gero 11/12); queda en variables para aprender
+      eq(rs.map((r) => r.zoom), rs.map((_, i) => i === semilla % 3), `zoom solo en la versión ${semilla % 3 + 1} (semilla ${semilla})`);
+      eq(rs.map((r) => r.variables.zoom), rs.map((_, i) => (i === semilla % 3 ? 'con' : 'sin')), 'zoom en variables');
       for (const r of rs) {
-        eq(r.zoom, false, 'zoom false por defecto');
         const ad = r.gancho.adelanto;
         if (r.variables.gancho === 'pregunta') { yes(!ad && r.gancho.texto, 'pregunta lleva cartel y no adelanto'); continue; }
         eq(ad.modo, r.variables.gancho, 'el modo es la variable del gancho');
@@ -991,7 +993,7 @@ casos.push(
       eq(new Set(frases).size, frases.length, 'cada adelanto usa una frase distinta');
       // viaja al Estudio con el adelanto y sin lo interno
       const e = paraEstudio(rs.find((r) => r.variables.gancho === 'mejor'));
-      eq([!!e.gancho.adelanto, 'variables' in e, e.zoom], [true, false, false], 'paraEstudio');
+      eq([!!e.gancho.adelanto, 'variables' in e, typeof e.zoom], [true, false, 'boolean'], 'paraEstudio');
     }
     // el prompt lleva la lista de frases y la elección de Claude (frase_gancho) se respeta
     yes(/Frases completas disponibles/.test(claude.pedidos[0].usuario) && !/GANCHO NEGRO/.test(claude.pedidos[0].usuario) && /LO MEJOR PRIMERO/.test(claude.pedidos[0].usuario), 'prompt con frases y tipos');
