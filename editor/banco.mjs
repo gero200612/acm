@@ -23,7 +23,7 @@ import { tramosAEstado, notasDe } from './mirar.js';
 import { Readable } from 'node:stream';
 import { crearPortadas, resolucionDe, buscarOpenverse, claveDeFoto, normLugar, bajar, urlPermitida, dimensiones, ipPrivada, bajarSeguro, lookupFijado } from './portadas.js';
 import { crearBancoFondos, crearCacheBusquedas } from './fondos.js';
-import { lineasDePortada } from './recetas.js';
+import { lineasDePortada, lineasChango } from './recetas.js';
 import { directoSeguro } from './portadas.js';
 const FX21 = JSON.parse(fs.readFileSync(new URL('./banco-datos/trabajo21.json', import.meta.url), 'utf8')); // trabajo 21 real (crudo 60 de Posse, 133 s): transcripción y 2 momentos
 
@@ -1128,6 +1128,10 @@ casos.push(
     eq(lineasDePortada({ portada_linea1: 'Lo que propone Posse para la', portada_linea2: '707' }), { linea1: '', linea2: '707' }, 'frase larga cortada: sin línea 1');
     eq(lineasDePortada({ portada_linea1: 'Así quedó la 707', portada_linea2: '707' }), { linea1: '', linea2: '707' }, 'línea 1 que repite la 2: sin línea 1');
     eq(lineasDePortada({ portada_linea1: '¿Y la', portada_linea2: '707?' }), { linea1: '¿Y la', linea2: '707?' }, '«¿Y LA / 707?» queda');
+    // la portada Chango del Estudio necesita las DOS líneas (sin la 1, el Estudio rechazaba la edición con 422; 11/12, 3 de 15)
+    eq(lineasChango({ linea1: '', linea2: 'BOLSA Y GAS' }), { linea1: 'BOLSA Y', linea2: 'GAS' }, 'sin línea 1: la 2 se parte (remate grande abajo)');
+    eq(lineasChango({ linea1: '¿Y la', linea2: '707?' }), { linea1: '¿Y la', linea2: '707?' }, 'con las dos, igual');
+    eq(lineasChango({ linea1: '', linea2: 'Inseguridad' }), null, 'una sola palabra y sin línea 1: no hay Chango (va otro estilo)');
     // SSRF: al Estudio no le llega una miniatura de un sitio cualquiera como fondo sin banco
     eq([directoSeguro('https://www.quepasaweb.com.ar/x.jpg'), directoSeguro('http://upload.wikimedia.org/a.jpg'), directoSeguro('')], ['', '', ''], 'sitio cualquiera o http: no');
     yes(directoSeguro('https://upload.wikimedia.org/wikipedia/commons/a/ab/x.jpg') !== '', 'Wikimedia sí');

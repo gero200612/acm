@@ -149,6 +149,13 @@ export function lineasDePortada(texto = {}, respaldo = '') {
   const linea1 = p1.length && p1.length <= 4 && !norma(p1.join(' ')).includes(norma(linea2)) ? p1.join(' ') : '';
   return { linea1, linea2 };
 }
+// La portada Chango se dibuja en DOS líneas (una corta arriba y el remate enorme abajo, «¿Y LA» + «707?»): el Estudio exige las dos.
+// Sin línea 1, la 2 se parte (todo menos la última palabra arriba); con una sola palabra no hay Chango y la versión usa otro estilo.
+export function lineasChango({ linea1 = '', linea2 = '' } = {}) {
+  if (String(linea1).trim() && String(linea2).trim()) return { linea1, linea2 };
+  const p = String(linea2).trim().split(/\s+/).filter(Boolean);
+  return p.length >= 2 ? { linea1: p.slice(0, -1).join(' '), linea2: p.at(-1) } : null;
+}
 const r1 = (x) => Math.round(x * 10) / 10;
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
@@ -308,11 +315,14 @@ export function crearArmarRecetas({ claude, modelo = MODELOS.textos, portadas = 
 // Suma `portada.chango` a las recetas de un momento. Cualquier falla deja las recetas como estaban y anota el motivo en `portada_motivo`.
 async function conPortadaChango({ portadas, recetas, vars, textos, momento, texto, portada, log }) {
   // solo las versiones con estilo Chango buscan foto y recortan a la persona (lo caro); las otras usan un cuadro del video
-  const idx = recetas.map((_, i) => i).filter((i) => !vars[i].portada_estilo || vars[i].portada_estilo === 'chango');
+  const lineas = recetas.map((r, i) => lineasChango(lineasDePortada(textos[i], r.portada.texto)));
+  const quiere = recetas.map((_, i) => i).filter((i) => !vars[i].portada_estilo || vars[i].portada_estilo === 'chango');
+  for (const i of quiere) if (!lineas[i]) recetas[i].portada_motivo = 'el título no da para dos líneas (Chango necesita las dos)';
+  const idx = quiere.filter((i) => lineas[i]);
   if (!idx.length) return;
   let res0;
   try {
-    const versiones = idx.map((i) => ({ luz: vars[i].portada_luz, plano: vars[i].portada_plano, lado: vars[i].portada_lado, ...lineasDePortada(textos[i], recetas[i].portada.texto) }));
+    const versiones = idx.map((i) => ({ luz: vars[i].portada_luz, plano: vars[i].portada_plano, lado: vars[i].portada_lado, ...lineas[i] }));
     res0 = await portadas.porMomento({ momento, texto, versiones, ctx: portada });
   } catch (e) { res0 = idx.map(() => ({ motivo: e.message })); }
   const res = recetas.map((_, i) => (idx.includes(i) ? res0?.[idx.indexOf(i)] ?? { motivo: 'sin respuesta' } : null));
