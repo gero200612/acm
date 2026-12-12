@@ -25,43 +25,57 @@ Pedidos en un momento exacto («puntuales»), con segundos DEL VIDEO QUE VIO LA 
 - cortar: sacar ese tramo del video
 Convertí los tiempos a segundos: «minuto 1» = 60, «1:05» = 65, «el segundo 12» = 12, «del 10 al 15» = desde 10 hasta 15. Si da solo un instante, hasta_s = desde_s + 2,5 (cartel: + 3). Un comentario en un segundo exacto vale para ese segundo aunque el texto no lo diga.
 Si algo no se puede hacer editando (por ejemplo, otra toma que no existe, mover la cámara, cambiar lo que dice la persona), no lo inventes: dejá esos cambios afuera y decilo en «no_se_puede».
-En «entendido» escribí en una línea, en español rioplatense, qué vas a cambiar (con los segundos de los puntuales). No prometas nada que no esté en los cambios.`;
+En «entendido» escribí en una línea, en español rioplatense, qué vas a cambiar (con los segundos de los puntuales). No prometas nada que no esté en los cambios.
+Todos los campos van siempre: lo que NO cambia va como «igual» en las opciones, "" en los textos, 0 en los números y [] en puntuales. portada_texto: si pide una frase exacta, copiala tal cual (hasta 40 letras). En un puntual, hasta_s 0 = solo un instante, escala 0 = la normal y texto "" si no es un cartel.`;
 
+// Todos los campos son obligatorios: con veintipico de campos opcionales la API rechaza el formato de salida («Schema is too complex», 400)
+// y el rehacer caía siempre en ajustePorPalabras sin que nadie se enterara. Lo que no cambia viaja como «igual», "", 0 o []; deSalida lo saca.
+const IGUAL = 'igual';
+const conIgual = (o) => ({ type: 'string', enum: [IGUAL, ...o] });
+const SI_NO = conIgual(['con', 'sin']);
+const PROPS_AJUSTE = {
+  entendido: { type: 'string' },
+  gancho: conIgual(OPCIONES.gancho),
+  subtitulos: conIgual(OPCIONES.subtitulos),
+  karaoke: SI_NO,
+  transicion: conIgual(OPCIONES.transicion),
+  musica: conIgual(OPCIONES.musica),
+  ritmo: conIgual(OPCIONES.ritmo),
+  largo: conIgual(OPCIONES.largo),
+  largo_s: { type: 'number' },
+  recortar_inicio_s: { type: 'number' },
+  recortar_fin_s: { type: 'number' },
+  caption: { type: 'string' },
+  hashtags: { type: 'string' },
+  gancho_texto: { type: 'string' },
+  portada_texto: { type: 'string' },
+  zoom_auto: SI_NO,
+  puntuales: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: { tipo: { type: 'string', enum: ['zoom', 'texto', 'cortar'] }, desde_s: { type: 'number' }, hasta_s: { type: 'number' }, a: { type: 'string', enum: ['cara', 'centro'] }, escala: { type: 'number' }, texto: { type: 'string' } },
+      required: ['tipo', 'desde_s', 'hasta_s', 'a', 'escala', 'texto'],
+    },
+  },
+  no_se_puede: { type: 'string' },
+};
 export const HERRAMIENTA_AJUSTE = {
   name: 'ajuste',
   description: 'Los cambios a la receta que pidió la persona',
-  input_schema: {
-    type: 'object',
-    properties: {
-      entendido: { type: 'string' },
-      gancho: { type: 'string', enum: OPCIONES.gancho },
-      subtitulos: { type: 'string', enum: OPCIONES.subtitulos },
-      karaoke: { type: 'boolean' },
-      transicion: { type: 'string', enum: OPCIONES.transicion },
-      musica: { type: 'string', enum: OPCIONES.musica },
-      ritmo: { type: 'string', enum: OPCIONES.ritmo },
-      largo: { type: 'string', enum: OPCIONES.largo },
-      largo_s: { type: 'number' },
-      recortar_inicio_s: { type: 'number' },
-      recortar_fin_s: { type: 'number' },
-      caption: { type: 'string' },
-      hashtags: { type: 'string' },
-      gancho_texto: { type: 'string' },
-      portada_texto: { type: 'string' },
-      zoom_auto: { type: 'boolean' },
-      puntuales: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: { tipo: { type: 'string', enum: ['zoom', 'texto', 'cortar'] }, desde_s: { type: 'number' }, hasta_s: { type: 'number' }, a: { type: 'string', enum: ['cara', 'centro'] }, escala: { type: 'number' }, texto: { type: 'string' } },
-          required: ['tipo', 'desde_s'],
-        },
-      },
-      no_se_puede: { type: 'string' },
-    },
-    required: ['entendido'],
-  },
+  input_schema: { type: 'object', properties: PROPS_AJUSTE, required: Object.keys(PROPS_AJUSTE) },
 };
+// La respuesta de Claude → los cambios que entiende aplicarAjuste: sin los «igual», "", 0 y [] de lo que no cambia; con/sin → true/false.
+export function deSalida(c = {}) {
+  const out = {};
+  for (const [k, v] of Object.entries(c || {})) {
+    if (v === IGUAL || v === null || v === undefined || (typeof v === 'string' && !v.trim()) || (typeof v === 'number' && !(v > 0)) || (Array.isArray(v) && !v.length)) continue;
+    out[k] = k === 'karaoke' || k === 'zoom_auto' ? v === 'con' : v;
+  }
+  if (Array.isArray(out.puntuales)) out.puntuales = out.puntuales.map((p) => Object.fromEntries(Object.entries(p).filter(([k, v]) => k === 'tipo' || k === 'desde_s' || k === 'a' || (typeof v === 'number' ? v > 0 : String(v ?? '').trim()))));
+  if (!out.entendido) out.entendido = '';
+  return out;
+}
 
 // Tiempos escritos por una persona → segundos: «minuto 1», «min 1:05», «1:05», «0:45», «segundo 12», «en el 12», «a los 12 s», «del 10 al 15».
 // Devuelve [{ desde_s, hasta_s|null }] en el orden en que aparecen.
@@ -78,9 +92,13 @@ export function tiemposDelTexto(texto) {
     if (a !== null && b !== null && b > a) { out.push({ desde_s: a, hasta_s: b, i: m.index }); usados.push([m.index, m.index + m[0].length]); }
   }
   // «del 10 al 15», «del 0:10 al 0:15»: números sueltos dentro de un rango también son segundos
-  for (const m of t.matchAll(new RegExp(`(?:del?|desde)\\s+(${T_COLON}|${T_NUM})\\s*(?:al?|hasta|-|–)\\s*(${T_COLON}|${T_NUM})`, 'g'))) {
+  // también «del segundo 8 al 11» y «del minuto 1 al 2» (la unidad va una vez, adelante)
+  const UNIDAD = '(?:(?:el\\s+)?(segundo|seg|minuto|min)s?\\s+)?';
+  for (const m of t.matchAll(new RegExp(`(?:del?|desde)\\s+${UNIDAD}(${T_COLON}|${T_NUM})\\s*(?:al?|hasta|-|–)\\s*(?:(?:el\\s+)?(?:segundo|seg|minuto|min)s?\\s+)?(${T_COLON}|${T_NUM})`, 'g'))) {
     if (usados.some(([x, y]) => m.index >= x && m.index < y)) continue;
-    const a = aSeg(m[1]), b = aSeg(m[2]);
+    const enMin = /^min/.test(m[1] || '');
+    const comoSeg = (x) => (enMin && !x.includes(':') ? aSeg(x) * 60 : aSeg(x));
+    const a = comoSeg(m[2]), b = comoSeg(m[3]);
     if (b > a) { out.push({ desde_s: a, hasta_s: b, i: m.index }); usados.push([m.index, m.index + m[0].length]); }
   }
   for (const m of t.matchAll(new RegExp(T_UNO, 'g'))) {
@@ -148,6 +166,9 @@ export function ajustePorPalabras(pedido, receta = {}, comentarios = []) {
     if (receta.transicion === 'zoom') { c.transicion = 'seco'; dijo.push('sin zoom (cortes secos)'); }
     else { c.zoom_auto = false; dijo.push('sin zoom'); }
   }
+  // «la portada que diga: X», «portada con la frase "X"»: el texto tal cual (sin el pedido alrededor)
+  const portada = /portada/.test(t) && String(pedido).match(/(?:que diga|con la frase|con el texto|diga|poné|pone|ponele)\s*(?:exactamente|textual|esto)?\s*[:«"“']\s*([^»"”']{1,40})/i);
+  if (portada) { c.portada_texto = portada[1].trim(); dijo.push(`portada «${c.portada_texto}»`); }
   if (puntuales.length) {
     c.puntuales = puntuales;
     for (const p of puntuales) dijo.push(p.tipo === 'zoom' ? `zoom ${p.a === 'centro' ? 'al centro' : 'a la cara'} en ${mmss(p.desde_s)}` : p.tipo === 'texto' ? `cartel «${p.texto}» en ${mmss(p.desde_s)}` : `cortar de ${mmss(p.desde_s)} a ${mmss(p.hasta_s)}`);
@@ -182,6 +203,31 @@ export function editadoACrudo(t, resultado, receta = {}, momento = {}) {
 export const MAX_PUNTUALES = 12;
 // Aplica los cambios a la receta con los límites del Estudio (largo entre 12 s y lo disponible; recortes dentro del momento).
 // `aCrudo(t)` pasa un segundo del video visto a uno del crudo (los puntuales se guardan en segundos del crudo: no se corren si cambia el ritmo).
+// Texto de portada pedido → lo que el Estudio dibuja de verdad: titular y placa usan linea1/linea2, pregunta y cita usan frase, Chango sus
+// propias líneas (antes solo cambiaba `texto`, que esos estilos no muestran, y la portada salía igual). «Limpia» no lleva texto: pasa a titular.
+// La frase va tal cual: la primera mitad de las palabras arriba y el resto abajo (enorme).
+export function portadaConTexto(portada = {}, texto = '') {
+  const t = String(texto).replace(/\s+/g, ' ').trim().slice(0, 40);
+  const p = { ...(portada || {}), texto: t };
+  const pal = t.split(' ').filter(Boolean);
+  const corte = pal.length >= 2 ? Math.floor(pal.length / 2) : 0;
+  let linea1 = pal.slice(0, corte).join(' '), linea2 = pal.slice(corte).join(' ');
+  if (linea2.length > 30) { linea1 = t; linea2 = ''; } // no entra abajo: va entera arriba (hasta 40)
+  if (p.estilo === 'pregunta' || p.estilo === 'cita') { p.frase = t; delete p.linea1; delete p.linea2; }
+  else {
+    if (p.estilo === 'limpia') p.estilo = 'titular';
+    delete p.frase;
+    if (linea1) p.linea1 = linea1; else delete p.linea1;
+    if (linea2) p.linea2 = linea2; else delete p.linea2;
+  }
+  if (p.chango) {
+    // Chango exige las dos líneas: con una sola palabra no hay Chango y sale el titular de respaldo con la frase
+    if (linea1 && linea2) p.chango = { ...p.chango, linea1, linea2 };
+    else delete p.chango;
+  }
+  return p;
+}
+
 export function aplicarAjuste(receta, c = {}, momento = {}, aCrudo = null) {
   const n = JSON.parse(JSON.stringify(receta || {}));
   const v = { ...(n.variables || {}) };
@@ -211,7 +257,7 @@ export function aplicarAjuste(receta, c = {}, momento = {}, aCrudo = null) {
   if (n.portada) n.portada = { ...n.portada, segundo_s: r1(Math.min(n.portada.segundo_s ?? 0, n.largo_s - 0.5)) };
   for (const k of ['caption', 'hashtags']) if (typeof c[k] === 'string' && c[k].trim()) n[k] = c[k].trim();
   if (typeof c.gancho_texto === 'string' && c.gancho_texto.trim() && v.gancho !== 'directo' && !n.gancho?.adelanto) n.gancho = { ...(n.gancho || {}), texto: c.gancho_texto.trim().slice(0, 60) };
-  if (typeof c.portada_texto === 'string' && c.portada_texto.trim()) n.portada = { ...(n.portada || {}), texto: c.portada_texto.trim().slice(0, 40) };
+  if (typeof c.portada_texto === 'string' && c.portada_texto.trim()) n.portada = portadaConTexto(n.portada, c.portada_texto);
   // puntuales: del video visto al crudo; los que caen en el adelanto o no tienen tiempo válido quedan en `descartados`
   const descartados = [];
   if (Array.isArray(c.puntuales) && c.puntuales.length) {
@@ -253,15 +299,16 @@ export function crearAjustar({ claude } = {}) {
       const dicho = palabras.map((p) => p.palabra ?? p.texto ?? '').join(' ').slice(0, 4000);
       const durVisto = Number(resultado?.duracion_s) || null;
       const usuario = `Pedido de la persona: «${String(pedido).slice(0, 2000)}»${coms.length ? `\nComentarios en segundos del video:\n${coms.map((x) => `- segundo ${x.segundo}: «${String(x.texto).slice(0, 300)}»`).join('\n')}` : ''}\n\nReceta actual: ${JSON.stringify({ gancho: receta?.variables?.gancho, subtitulos: aEstilo(receta?.subtitulos), karaoke: receta?.karaoke !== false, transicion: receta?.transicion || 'seco', zoom_auto: receta?.zoom === true, musica: receta?.musica?.clima || 'sin', ritmo: receta?.ritmo, largo_s: receta?.largo_s, caption: receta?.caption, hashtags: receta?.hashtags, gancho_texto: receta?.gancho?.texto, portada_texto: receta?.portada?.texto })}\nEl momento dura ${r1((momento.fin_s ?? 0) - (momento.inicio_s ?? 0))} s${durVisto ? ` y el video que vio la persona dura ${r1(durVisto)} s` : ''}${resultado?.adelanto?.duracion_s ? ` (los primeros ${r1(resultado.adelanto.duracion_s)} s son el adelanto)` : ''}.\nLo que se dice: ${dicho}`;
-      try { c = await claude.estructurado({ modelo: MODELOS.textos, system: SYSTEM_AJUSTE, usuario, herramienta: HERRAMIENTA_AJUSTE, maxTokens: 1500, esfuerzo: 'low' }); }
-      catch { c = null; }
+      try { c = deSalida(await claude.estructurado({ modelo: MODELOS.textos, system: SYSTEM_AJUSTE, usuario, herramienta: HERRAMIENTA_AJUSTE, maxTokens: 1500, esfuerzo: 'low' })); }
+      catch (err) { console.error(`[ajuste] Claude falló, sigo por palabras: ${String(err?.message || err).slice(0, 300)}`); c = null; }
     }
     if (!c) c = ajustePorPalabras(pedido, receta, coms);
     const aCrudo = (t) => editadoACrudo(t, resultado, receta, momento);
     const nueva = aplicarAjuste(receta, c, momento, aCrudo);
     const desc = nueva._descartados || [];
     const avisos = [c.no_se_puede, desc.length ? `${desc.length === 1 ? 'Un pedido puntual cae' : `${desc.length} pedidos puntuales caen`} en el adelanto del principio o no tiene un segundo válido: no se puede marcar ahí.` : ''].filter((x) => String(x || '').trim());
-    if (!huboCambios(receta, nueva)) {
+    // contra la receta pasada por aplicarAjuste sin pedido: si solo se recalcula el largo (15,3 → 15 s) no es un cambio y no se entrega lo mismo
+    if (!huboCambios(aplicarAjuste(receta, {}, momento, aCrudo), nueva)) {
       return { receta, entendido: String(c.entendido || '').slice(0, 300), no_se_puede: (avisos.join(' ') || 'No entendí qué cambiar: escribilo de otra forma (por ejemplo «sin música» o «en el 0:12, zoom a la cara»).').slice(0, 400) };
     }
     return { receta: nueva, entendido: [String(c.entendido || '').trim(), ...avisos].filter(Boolean).join(' ').slice(0, 400) };
