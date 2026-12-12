@@ -100,6 +100,9 @@ for (const [c, def] of [['ads_creds', "TEXT DEFAULT ''"], ['ads_name', "TEXT DEF
   ['ads_audience_id', "TEXT DEFAULT ''"], ['ads_audience_count', 'INTEGER DEFAULT 0'], ['ads_campaign_id', "TEXT DEFAULT ''"], ['ads_ads', 'INTEGER DEFAULT 0'], ['ads_error', "TEXT DEFAULT ''"], ['ads_at', "TEXT DEFAULT ''"]])
   if (!cols('projects').includes(c)) db.exec(`ALTER TABLE projects ADD COLUMN ${c} ${def}`);
 // pauta del ciclo de marketing: estado por red (campaña/lista ya creadas) y redes bloqueadas por rechazo de un anuncio
+// registro de borrados: quién borró qué y desde dónde (un crudo borrado sin querer se llevaba todo sin dejar rastro, 11/12)
+db.exec(`CREATE TABLE IF NOT EXISTS borrados (id INTEGER PRIMARY KEY, at TEXT DEFAULT (datetime('now')), user_id INTEGER, user_name TEXT DEFAULT '',
+  project_id INTEGER, reel_id INTEGER, kind TEXT DEFAULT '', title TEXT DEFAULT '', via TEXT DEFAULT '', ip TEXT DEFAULT '', agente TEXT DEFAULT '')`);
 // numerador de crudos del proyecto: «Crudo 1», «Crudo 2»… (siempre sube, aunque se borre uno)
 if (!cols('projects').includes('crudo_seq')) db.exec('ALTER TABLE projects ADD COLUMN crudo_seq INTEGER DEFAULT 0');
 for (const [c, def] of [['ads_state', "TEXT DEFAULT ''"], ['ads_blocked', "TEXT DEFAULT ''"]])
@@ -1203,15 +1206,20 @@ app.put('/api/reels/:id', (req, res) => {
   res.json(get('SELECT * FROM reels WHERE id = ?', r.id));
 });
 // Borra el reel con su video y, por la base, sus publicaciones (también las programadas o ya publicadas: de la red no se baja nada). Un crudo arrastra sus ediciones.
-async function borrarReels(rows) {
+async function borrarReels(rows, req, via) {
   const ids = new Set(rows.map((r) => r.id));
   for (const r of rows.filter((x) => x.kind === 'crudo')) for (const e of all('SELECT * FROM reels WHERE source_id = ?', r.id)) if (!ids.has(e.id)) { ids.add(e.id); rows.push(e); }
-  for (const r of rows) { await dropFile(r); rmFile(r.thumb); run('DELETE FROM reels WHERE id = ?', r.id); }
+  const u = req ? userOf(req) : null, ip = String(req?.ip || ''), agente = String(req?.get?.('user-agent') || '').slice(0, 200);
+  for (const r of rows) {
+    run('INSERT INTO borrados (user_id, user_name, project_id, reel_id, kind, title, via, ip, agente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', u?.id ?? null, u?.name || '', r.project_id, r.id, r.kind || '', r.title || '', via || '', ip, agente);
+    await dropFile(r); rmFile(r.thumb); rmFile(r.cover); run('DELETE FROM reels WHERE id = ?', r.id);
+  }
+  if (rows.length) console.log(`[borrado] ${u?.name || 'sin usuario'} borró ${rows.length} (${via}): ${rows.slice(0, 5).map((r) => `#${r.id} «${r.title}»`).join(', ')}`);
   return rows.length;
 }
 app.delete('/api/reels/:id', async (req, res) => {
   const r = get('SELECT * FROM reels WHERE id = ?', req.params.id);
-  const n = r ? await borrarReels([r]) : 0;
+  const n = r ? await borrarReels([r], req, 'borrar uno') : 0;
   res.json({ ok: true, borrados: n });
 });
 // Borrar TODAS las versiones (ediciones) de un crudo, para rehacerlas de cero. Solo general y con la clave (como «Mandar al editor»).
@@ -1221,7 +1229,7 @@ app.post('/api/reels/:id/borrar-versiones', async (req, res) => {
   const c = get("SELECT id FROM reels WHERE id = ? AND kind = 'crudo'", req.params.id);
   if (!c) return res.status(404).json({ error: 'No existe ese crudo' });
   const rows = all("SELECT * FROM reels WHERE source_id = ? AND kind != 'crudo'", c.id);
-  res.json({ ok: true, borrados: rows.length ? await borrarReels(rows) : 0 });
+  res.json({ ok: true, borrados: rows.length ? await borrarReels(rows, req, 'borrar versiones') : 0 });
 });
 // Varios juntos, todos del mismo proyecto: si uno es de otro, no se borra ninguno.
 app.post('/api/projects/:id/reels/borrar', async (req, res) => {
@@ -1229,7 +1237,7 @@ app.post('/api/projects/:id/reels/borrar', async (req, res) => {
   if (!ids.length || ids.length > 500 || ids.some((i) => !Number.isInteger(i) || i <= 0)) return res.status(400).json({ error: 'Elegí qué reels borrar' });
   const rows = ids.map((i) => get('SELECT * FROM reels WHERE id = ? AND project_id = ?', i, Number(req.params.id)));
   if (rows.some((r) => !r)) return res.status(404).json({ error: 'No existe' });
-  res.json({ ok: true, borrados: await borrarReels(rows) });
+  res.json({ ok: true, borrados: await borrarReels(rows, req, 'borrar seleccionados') });
 });
 
 // publicaciones

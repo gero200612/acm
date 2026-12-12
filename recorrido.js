@@ -900,6 +900,7 @@ export function recorridoCases(sb) {
       eq((await api('POST', `/api/projects/${c.p}/reels/partes`, { name: 'virus.exe', size: 10 })).status, 400, 'solo videos');
       await api('DELETE', `/api/reels/${cp.id}`);
       for (const x of [cj, cx, cd]) await api('DELETE', `/api/reels/${x.id}`);
+      eq(sb.box.sql("SELECT reel_id, via, user_name != '' AS quien FROM borrados WHERE reel_id = ?", cj.id).map((x) => [x.reel_id, x.via, x.quien]), [[cj.id, 'borrar uno', 1]], 'el borrado queda anotado con quién y cómo');
       const acc = (await api('POST', `/api/projects/${c.p}/accounts`, { network: 'youtube' })).j;
       eq((await api('PUT', `/api/accounts/${acc.id}`, { publico: 'chicos' })).status, 400, 'público que no existe');
       eq((await api('PUT', `/api/accounts/${acc.id}`, { publico: 'mayores' })).j?.publico, 'mayores', 'la cuenta le habla a mayores');
