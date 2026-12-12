@@ -4,7 +4,7 @@
 //   3. Claude con visión elige 3 usables TAL CUAL como fondo vertical (y dice si son de día o de noche).
 //   4. El fondo ES la foto real (se baja, se guarda en el banco de fondos y se sirve desde el editor). El Estudio la recorta a 9:16, la desenfoca y le pone el tinte de portada_luz.
 //   Con PORTADA_FONDO_IA=1 (apagado por defecto) el camino viejo: fal redibuja la foto como escena 9:16 según portada_luz / portada_plano.
-//   Una ESCENA sin ninguna foto usable se genera con IA de texto a imagen (PORTADA_IA_ESCENAS=0 lo apaga); un LUGAR concreto sin fotos NO (se inventaría): sale la portada de cuadro.
+//   Una ESCENA sin ninguna foto usable se genera con IA de texto a imagen (PORTADA_IA_ESCENAS=0 lo apaga); un LUGAR concreto sin fotos, también, pero como escena genérica de ese tipo (sin cartel ni edificio reconocible: no se inventa el lugar).
 // Todo lo que falla acá deja a la versión sin `portada.chango` (sale la portada de hoy) y se registra el motivo: la portada nunca frena una edición.
 import https from 'node:https';
 import dns from 'node:dns';
@@ -454,7 +454,8 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     if (ia && !env.FAL_KEY) return sin('Falta FAL_KEY');
     const terminos = terminosTerritorio({ territorio: ctx.territorio, investigacion: ctx.investigacion, barrio: ctx.barrio, deducidos: d.deducidos });
     const cands = (await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs, terminos })).filter((c) => !usadas.has(c.imagen_url));
-    const sinFotos = (motivo) => (!ia && d.tipo === 'escena' && escenasIaActivo() ? escenaIa({ d, versiones, ctx, motivo }) : sin(motivo));
+    // un LUGAR sin fotos usables también va con IA (Gero 12/12), pero como escena GENÉRICA de ese tipo: sin cartel ni edificio reconocible (no se inventa el lugar)
+    const sinFotos = (motivo) => (!ia && escenasIaActivo() ? escenaIa({ d: d.tipo === 'escena' ? d : { ...d, tipo: 'escena', rotulo: '', generica: true }, versiones, ctx, motivo }) : sin(motivo));
     if (!cands.length) return sinFotos(`no encontré fotos usables de «${d.lugar}» que nombren el territorio`);
     const fotos = await elegirFotos({ lugar: d.lugar, cands, territorio: ctx.territorio || terminos[0] || '' });
     if (!fotos.length) return sinFotos(`ninguna foto de «${d.lugar}» sirvió (gente o texto en el centro, marcas de agua, poca resolución o no era el lugar)`);
@@ -506,6 +507,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
   }
   function promptEscena({ d, luz, plano, ctx }) {
     return `Photorealistic vertical 9:16 background photo of an everyday scene in Argentina: ${d.escena || d.lugar}. ${ambiente(ctx)}${LUZ[luz] || LUZ.neutro} ${PLANO[plano] || PLANO.medio} `
+      + (d.generica ? 'A generic, typical place of this kind, not a specific recognizable landmark, monument or building. ' : '')
       + 'No people, no faces, no company logos or brand marks. Leave the lower half visually calm and uncluttered. '
       + (d.rotulo ? `A bus-stop sign, street sign or similar sign inside the scene clearly shows the text "${d.rotulo}" in large legible letters. ` : 'No readable text.');
   }

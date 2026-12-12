@@ -2,7 +2,7 @@
 // Claude (Haiku) solo escribe los textos: caption, hashtags, texto del gancho y de la portada.
 import { MODELOS } from './claude.js';
 import { SYSTEM_TEXTOS, HERRAMIENTA_TEXTOS, usuarioTextos } from './prompts.js';
-import { finDeFrase, inicioDeFrase } from './frases.js';
+import { cierraFrase, finDeFrase, inicioDeFrase } from './frases.js';
 
 export const OPCIONES = {
   // directo: arranca como siempre; pregunta/adelanto: cartel arriba (adelanto además salta el comienzo); (el gancho «negro», pantalla negra con la frase, se sacó: lo guardado con ese nombre vale como «mejor»)
@@ -73,7 +73,10 @@ export function elegirVariables({ semilla = 0, aprendizajes, estilo, gancho, lar
   const karaoke = karaokeDe(estilo);
   const sin = karaoke && puedeSinKaraoke(estilo) && normalizarAprendizajes(aprendizajes).karaoke === 'sin';
   // largo: un momento que viene de un pedido con minutos va siempre «completo» (el equipo pidió ese tramo): se diferencian en el resto
-  return elegirEstilos({ semilla, aprendizajes, estilo, gancho }).map((v) => ({ ...v, ...(largo ? { largo } : {}), karaoke: sin && !v.explora ? false : karaoke }));
+  const vs = elegirEstilos({ semilla, aprendizajes, estilo, gancho }).map((v) => ({ ...v, ...(largo ? { largo } : {}), karaoke: sin && !v.explora ? false : karaoke }));
+  // cada momento lleva al menos una portada Chango (Gero 12/12: «no hay portadas con IA»; rotando entre 6 estilos salían 2 de 9), si el estilo del público la deja
+  if (opcionesPermitidas(estilo).portada_estilo.includes('chango') && !vs.some((v) => v.portada_estilo === 'chango')) vs[Math.floor((Math.abs(Math.trunc(semilla)) || 0) / 3) % vs.length].portada_estilo = 'chango'; // la que se reemplaza rota, así entre momentos siguen apareciendo los 6
+  return vs;
 }
 function elegirEstilos({ semilla = 0, aprendizajes, estilo, gancho: pedido } = {}) {
   const O = opcionesPermitidas(estilo);
@@ -112,19 +115,28 @@ function iniciosDeFrase(palabras, momento) {
   return ps.filter((p, i) => p.inicio_s >= momento.inicio_s - 1e-6 && p.fin_s <= momento.fin_s + 0.05 && i > 0 && inicioDeFrase(ps, i)).map((p) => p.inicio_s);
 }
 
-// Cuánto hay que dejar de largo (en segundos de edición, a partir de `desde`) para cerrar la idea: el primer fin de frase que llega a `objetivo`.
-// Los tramos (tema partido) se cuentan pegados. Sin palabras a la vista devuelve el objetivo tal cual.
-function cierreDeIdea(palabras, tramos, desde, objetivo, disp) {
-  const ps = [...palabras].sort((a, b) => a.inicio_s - b.inicio_s);
-  let acum = 0;
-  const fines = [];
-  tramos.forEach((t, k) => {
-    const ini = k === 0 ? desde : t.inicio_s;
-    ps.forEach((p, i) => { if (p.inicio_s >= ini - 1e-6 && p.fin_s <= t.fin_s + 0.05 && finDeFrase(ps, i)) fines.push(acum + (p.fin_s - ini)); });
-    acum += t.fin_s - ini;
-  });
-  const f = fines.find((x) => x >= objetivo - 0.01);
-  return f === undefined ? objetivo : Math.min(disp + 0.3, f + 0.5); // con aire: el Estudio saca frases enteras si se pasa por décimas
+// Una versión más corta que el momento ARRANCA MÁS TARDE (en un comienzo de frase) y termina donde termina la idea: el final no se saca nunca
+// (Gero 12/12: «al final siempre termina en la mitad de una oración»; antes se acortaba sacando frases del final y se perdía el remate).
+// `resto`: lo que dura desde `desde` hasta el final del momento. Elige, entre `desde` y los comienzos de frase del primer tramo (hasta `hasta`),
+// el que deja un largo más cercano al objetivo, sin pasar el tope del proyecto ni quedar por debajo del mínimo.
+export function inicioParaLargo({ palabras, primero, desde, resto, objetivo, tope = Infinity, minimo = 0, hasta = Infinity }) {
+  const largoDesde = (t) => resto - (t - desde);
+  const ps = [...palabras].sort((x, y) => x.inicio_s - y.inicio_s);
+  // mejor después de un punto (la oración anterior cerró) que tras una pausa sola («con fecha y todo» es una pausa a mitad de oración)
+  const trasPunto = (t) => { const k = ps.findIndex((p) => Math.abs(p.inicio_s - t) < 1e-6); return k > 0 && cierraFrase(ps[k - 1].texto); };
+  const todos = iniciosDeFrase(palabras, primero).filter((t) => t > desde + 0.01 && t <= hasta + 0.01);
+  const elegir = (lista) => {
+    const sirven = [desde, ...lista].filter((t) => largoDesde(t) >= Math.min(minimo, resto) - 0.01);
+    const entran = sirven.filter((t) => largoDesde(t) <= tope + 0.01);
+    const pool = entran.length ? entran : [sirven.at(-1)];
+    return pool.reduce((m, t) => (Math.abs(largoDesde(t) - objetivo) < Math.abs(largoDesde(m) - objetivo) - 1e-9 ? t : m));
+  };
+  const conPunto = todos.filter(trasPunto);
+  const t1 = elegir(conPunto);
+  // con punto, salvo que quede muy lejos del objetivo (más de 1/3) o pase el tope y con pausas no
+  if (conPunto.length && Math.abs(largoDesde(t1) - objetivo) <= objetivo / 3 && largoDesde(t1) <= tope + 0.01) return t1;
+  const t2 = elegir(todos);
+  return Math.abs(largoDesde(t2) - objetivo) < Math.abs(largoDesde(t1) - objetivo) - 1e-9 || largoDesde(t1) > tope + 0.01 ? t2 : t1;
 }
 
 // El texto de un cartel (gancho o portada): de 1 a 3 palabras SEGUIDAS, que se lean como frase. Si Haiku escribió una frase larga, se queda con
@@ -240,22 +252,27 @@ export function construirReceta({ v, momento, palabras = [], textos, marca = {},
     const cand = iniciosDeFrase(palabras, primero).find((t) => t >= primero.inicio_s + dur * 0.2 && primero.fin_s - t >= 6);
     if (cand !== undefined) desde = cand;
   }
-  const disp = tramos ? tramos.reduce((a, t) => a + (t.fin_s - t.inicio_s), 0) - (desde - momento.inicio_s) : momento.fin_s - desde;
+  const disp0 = tramos ? tramos.reduce((a, t) => a + (t.fin_s - t.inicio_s), 0) - (desde - momento.inicio_s) : momento.fin_s - desde;
   const tope = Number(marca.largo_max_s) >= 6 ? Math.min(90, Number(marca.largo_max_s)) : 90; // el largo máximo del proyecto (ej.: 60 s)
   // nunca menos de 12 s (o el fragmento entero si es más corto): después el Estudio saca los silencios y un reel de 5 s no sirve
   // (un momento visual —sin habla— baja el mínimo a 6 s; el audio real adelante y la música baja la mezcla el Estudio, la receta sigue con el volumen de siempre)
   const minimo = momento.datos?.sin_habla === true ? MIN_LARGO_VISUAL_S : MIN_LARGO_S;
-  // el largo nunca es menor que lo necesario para cerrar la idea: el objetivo se estira hasta el próximo fin de frase
-  const objetivo = Math.max(Math.min(minimo, disp), disp * FACTOR_LARGO[v.largo]);
-  const largo_s = r1(Math.min(tope, Math.max(Math.min(minimo, disp), cierreDeIdea(palabras, tramos || [momento], desde, objetivo, disp))));
+  const objetivo = Math.max(Math.min(minimo, disp0), disp0 * FACTOR_LARGO[v.largo]);
+  // más corto = arranca más tarde; con «lo mejor primero» la frase adelantada queda dentro del reel (a 3 s o más del arranque, para no oírla dos veces seguidas)
+  const fraseDentro = frase && frase.desde_s >= desde + 3 && frase.hasta_s <= primero.fin_s + 0.05;
+  const desde0 = desde;
+  desde = inicioParaLargo({ palabras, primero, desde, resto: disp0, objetivo, tope, minimo, hasta: fraseDentro ? frase.desde_s - 3 : Infinity });
+  const disp = disp0 - (desde - desde0);
+  // el Estudio solo saca frases del final si lo dicho pasa largo_s: con largo_s = todo lo que queda, no saca nada (salvo que pase el tope del proyecto)
+  const largo_s = r1(Math.min(tope, Math.max(Math.min(minimo, disp), disp + 0.3)));
   const mr = marcaParaReceta(marca);
   let tipo = v.gancho;
   const gancho = { desde_s: desde };
   const gtxt = cartelCorto(textos.gancho_texto);
   if (GANCHOS_CON_ADELANTO.includes(tipo)) {
-    // el reel arranca igual desde el comienzo del momento; la frase de más adelante suena antes.
+    // el reel arranca donde arranca la versión (el comienzo del momento, o más tarde si es más corta); la frase de más adelante suena antes.
     // Sin cartel de texto: en «lo mejor primero» el cartel taparía. Una versión que debía llevar gancho NUNCA queda sin gancho: sin una frase que sirva, va el gancho de cartel («pregunta»).
-    if (frase) { gancho.desde_s = momento.inicio_s; gancho.adelanto = { modo: tipo, desde_s: frase.desde_s, hasta_s: frase.hasta_s }; }
+    if (frase) { gancho.desde_s = desde; gancho.adelanto = { modo: tipo, desde_s: frase.desde_s, hasta_s: frase.hasta_s }; }
     else { tipo = 'pregunta'; gancho.texto = gtxt || cartelCorto(textos.portada_texto) || cartelCorto(momento.datos?.tema) || 'Mirá esto'; }
   } else if (tipo !== 'directo' && gtxt) gancho.texto = gtxt;
   return {

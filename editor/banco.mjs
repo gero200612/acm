@@ -613,7 +613,7 @@ casos.push(
     const r = construirReceta({ v, momento, textos, marca: { acento: '#C6E85A', etiqueta: '  Béccar ❤️  ', largo_max_s: 60 } });
     eq([r.marca, r.largo_s <= 60], [{ acento: '#C6E85A' }, true], 'con marca: solo el color (el barrio no lleva cartel)');
     eq(construirReceta({ v, momento, textos, marca: { acento: 'verde', etiqueta: '' } }).marca, undefined, 'marca inválida no viaja');
-    eq(construirReceta({ v, momento, textos }).largo_s, 85, 'sin tope, el largo completo');
+    eq(construirReceta({ v, momento, textos }).largo_s, 85.3, 'sin tope, el largo completo (+0,3 de aire: el Estudio no saca la última frase)');
   }],
   ['Recetas', 'Ensayo 16/11: la corrección del analista no se sale del estilo del público y ningún recorte queda por debajo de 12 s', async () => {
     const base = { subtitulos: 'karaoke', musica: { clima: 'energico', volumen: 0.25 }, zoom: true, variables: { subtitulos: 'karaoke', musica: 'energico' } };
@@ -623,8 +623,8 @@ casos.push(
     eq(corregirReceta(base, { correccion: { subtitulos: 'placa' } }).subtitulos, 'placa', 'sin estilo: lo que pide');
     const v = { gancho: 'directo', subtitulos: 'grande', musica: 'sin', ritmo: 'rapido', largo: 'corto', explora: false };
     const t = { caption: 'c', hashtags: '#a', gancho_texto: '', portada_texto: 'p' };
-    eq(construirReceta({ v, momento: { inicio_s: 0, fin_s: 18 }, textos: t }).largo_s, 12, 'corto de 18 s: 12, no 8');
-    eq(construirReceta({ v, momento: { inicio_s: 0, fin_s: 10 }, textos: t }).largo_s, 10, 'fragmento más corto: entero');
+    eq(construirReceta({ v, momento: { inicio_s: 0, fin_s: 18 }, textos: t }).largo_s, 18.3, 'corto de 18 s sin frases a la vista: entero (se acorta desde el principio, nunca sacando el final)');
+    eq(construirReceta({ v, momento: { inicio_s: 0, fin_s: 10 }, textos: t }).largo_s, 10.3, 'fragmento más corto: entero');
   }],
   ['Momentos', 'Tema partido: un momento con 2 tramos se valida tramo por tramo, suma su duración, no pisa a otros y el desvío del medio queda libre', async () => {
     const pal = Array.from({ length: 120 }, (_, i) => ({ texto: `p${i}`, inicio_s: i, fin_s: i + 0.9 }));
@@ -638,7 +638,7 @@ casos.push(
     eq(descartados.map((d) => d.causa).sort(), ['que cortan una palabra', 'solapados'], 'causas');
     const v = { gancho: 'directo', subtitulos: 'grande', musica: 'sin', ritmo: 'normal', largo: 'completo', explora: false };
     const r = construirReceta({ v, momento: { inicio_s: 0, fin_s: 60.9, datos: { tramos: validos[0].tramos } }, textos: { caption: 'c', hashtags: '#a', portada_texto: 'p' } });
-    eq(r.largo_s, 18.8, 'el largo es la suma de los tramos (7,9 + 10,9), no 60,9');
+    eq(r.largo_s, 19.1, 'el largo es la suma de los tramos (7,9 + 10,9, +0,3 de aire), no 60,9');
   }],
   ['Pedidos', 'Los comentarios y rechazos del equipo y los textos del dirigente llegan a los momentos, a los textos y al analista', async () => {
     const pedidos = { rechazos: [{ motivo: 'no me gusta el cartel de San Isidro' }], comentarios: [{ segundo: 0, texto: 'la letra tiene que ir tipo cartelito' }] };
@@ -950,10 +950,12 @@ casos.push(
     const i = pal.findIndex((p) => Math.abs(p.inicio_s - ad.gancho.desde_s) < 1e-6);
     yes(i > 0 && inicioDeFrase(pal, i), `desde_s ${ad.gancho.desde_s} no es un comienzo de frase`);
     yes(ad.gancho.desde_s >= momento.fin_s * 0.2, 'el adelanto salta al menos el 20 %');
-    // el objetivo (70 % de lo disponible) cae a mitad de frase: el largo llega al fin de la frase siguiente
-    const objetivo = (momento.fin_s - ad.gancho.desde_s) * 0.7, finesRel = pal.filter((p, k) => p.inicio_s >= ad.gancho.desde_s && finDeFrase(pal, k)).map((p) => p.fin_s - ad.gancho.desde_s);
-    const esperado = finesRel.find((x) => x >= objetivo - 0.01);
-    yes(ad.largo_s >= objetivo - 0.05 && Math.abs(ad.largo_s - Math.round((esperado + 0.5) * 10) / 10) <= 0.1, `largo ${ad.largo_s} no cierra la idea (objetivo ${objetivo}, fin de frase ${esperado})`);
+    // más corto = arranca más tarde (Gero 12/12): el final del momento queda SIEMPRE; el largo es todo lo que queda desde el arranque
+    eq(ad.largo_s, Math.round((momento.fin_s - ad.gancho.desde_s + 0.3) * 10) / 10, 'termina donde termina el momento (no se saca el final)');
+    const completo = construirReceta({ v: { ...base, gancho: 'directo', largo: 'completo' }, momento, palabras: pal, textos }), corto = construirReceta({ v: { ...base, gancho: 'directo', largo: 'corto' }, momento, palabras: pal, textos });
+    const k = pal.findIndex((p) => Math.abs(p.inicio_s - corto.gancho.desde_s) < 1e-6);
+    yes(completo.gancho.desde_s === 0 && corto.gancho.desde_s > 0 && k > 0 && inicioDeFrase(pal, k), `el corto arranca más tarde, en un comienzo de frase (${corto.gancho.desde_s})`);
+    yes(Math.abs(corto.largo_s - momento.fin_s * 0.45) <= 7.2 / 2 + 0.4, `el corto dura cerca del 45 % (${corto.largo_s} de ${momento.fin_s})`);
     // carteles de 1 a 3 palabras, en gancho y portada, con la clave de la frase larga
     const n = (t) => t.split(/\s+/).length;
     yes(n(ad.gancho.texto) <= 3 && n(ad.portada.texto) <= 3, `cartel largo: «${ad.gancho.texto}» / «${ad.portada.texto}»`);
@@ -983,7 +985,9 @@ casos.push(
         if (r.variables.gancho === 'pregunta') { yes(!ad && r.gancho.texto, 'pregunta lleva cartel y no adelanto'); continue; }
         eq(ad.modo, r.variables.gancho, 'el modo es la variable del gancho');
         yes(!('texto' in r.gancho), 'sin cartel de texto con adelanto');
-        eq(r.gancho.desde_s, momento.inicio_s, 'el reel arranca en el comienzo del momento');
+        const a0 = pal.findIndex((w) => Math.abs(w.inicio_s - r.gancho.desde_s) < 1e-6);
+        yes(r.gancho.desde_s === momento.inicio_s || (a0 > 0 && inicioDeFrase(pal, a0)), `el reel arranca en el comienzo del momento o en un comienzo de frase (${r.gancho.desde_s})`);
+        yes(ad.desde_s >= r.gancho.desde_s + 3, 'la frase adelantada queda dentro del reel, a 3 s o más del arranque');
         const i = pal.findIndex((w) => Math.abs(w.inicio_s - ad.desde_s) < 1e-6), j = pal.findIndex((w) => Math.abs(w.fin_s - ad.hasta_s) < 1e-6);
         yes(i >= 0 && j > i && inicioDeFrase(pal, i) && finDeFrase(pal, j), `la frase ${ad.desde_s}–${ad.hasta_s} no es una frase completa`);
         yes(ad.hasta_s - ad.desde_s >= 1 && ad.hasta_s - ad.desde_s <= 2.6, 'dura entre 1 y 2,6 s');
@@ -1093,7 +1097,7 @@ casos.push(
   ['Portadas', 'Estilos de portada: 6 opciones repartidas entre versiones y momentos; solo las Chango buscan foto; la cita tiene que ser textual (si no, va titular) y la pregunta lleva su frase', async () => {
     eq(OPCIONES.portada_estilo, ['chango', 'titular', 'pregunta', 'cita', 'placa', 'limpia'], 'opciones');
     const vistos = new Set();
-    for (let s = 0; s < 4; s++) { const e = elegirVariables({ semilla: s }).map((v) => v.portada_estilo); eq(new Set(e).size, 3, `semilla ${s}: las 3 versiones con estilos distintos`); e.forEach((x) => vistos.add(x)); }
+    for (let s = 0; s < 6; s++) { const e = elegirVariables({ semilla: s }).map((v) => v.portada_estilo); eq(new Set(e).size, 3, `semilla ${s}: las 3 versiones con estilos distintos`); yes(e.includes('chango'), `semilla ${s}: al menos una Chango (Gero 12/12)`); e.forEach((x) => vistos.add(x)); }
     eq(vistos.size, 6, 'entre momentos aparecen los 6');
     eq(elegirVariables({ semilla: 0, estilo: { portada_estilo: ['titular'] } }).map((v) => v.portada_estilo), ['titular', 'titular', 'titular'], 'el estilo del público lo limita');
     const { citaTextual, portadaDeEstilo } = await import('./recetas.js');
@@ -1618,11 +1622,12 @@ casos.push(
     const r2 = await armarConPortada(w2, { env: { FAL_KEY: 'k-fal' }, banco: b.banco, ctx: CTX(1), momento: { ...MOM, id: 2, idx: 1 } });
     eq([w2.falBodies.length, r2.every((r) => r.portada.chango)], [0, true], 'reusa del banco sin fal');
   }],
-  ['Portadas específicas', 'Un LUGAR concreto sin fotos NO se genera con IA (portada de cuadro); PORTADA_IA_ESCENAS=0 apaga la IA de escenas; el camino PORTADA_FONDO_IA=1 sigue igual', async () => {
+  ['Portadas específicas', 'Un LUGAR concreto sin fotos va con IA como escena GENÉRICA (sin cartel ni edificio reconocible); PORTADA_IA_ESCENAS=0 apaga la IA de escenas; el camino PORTADA_FONDO_IA=1 sigue igual', async () => {
     const lugar = { tipo: 'lugar', lugar: 'Plaza Mitre', escena: 'a plaza', consultas: ['Plaza Mitre San Isidro'] };
     const w = mundoPortada({ ...sinFotos, decision: lugar });
     const rs = await armarConPortada(w, { env: { FAL_KEY: 'k-fal' } });
-    eq([w.falBodies.length, rs.some((r) => r.portada.chango), rs.every((r) => /no encontré fotos/.test(r.portada_motivo))], [0, false, true], 'lugar sin fotos: sin IA y sin chango');
+    eq([w.falBodies.length, rs.every((r) => r.portada.chango?.fondo_tipo === 'ia')], [3, true], 'lugar sin fotos: escena IA (Gero 12/12)');
+    yes(w.falBodies.every((f) => /not a specific recognizable landmark/.test(f.prompt) && /No readable text/.test(f.prompt) && !/sign inside/.test(f.prompt)), `genérica, sin cartel: ${w.falBodies[0]?.prompt}`);
     const w2 = mundoPortada({ ...sinFotos, decision: decision707 });
     const r2 = await armarConPortada(w2, { env: { FAL_KEY: 'k-fal', PORTADA_IA_ESCENAS: '0' } });
     eq([w2.falBodies.length, r2.some((r) => r.portada.chango)], [0, false], 'apagado');
@@ -1669,11 +1674,11 @@ casos.push(
     eq(rs.filter((r) => r.portada.chango.referencia.fuente === 'IA').length, 2, 'las otras 2 versiones son IA');
     yes(rs.some((r) => r.portada.chango.referencia.pagina_url.includes('sanisidro.test')), 'una es la foto válida');
   }],
-  ['Pertenencia', 'Un LUGAR sin ninguna foto del territorio sale de cuadro (sin IA); las localidades de San Isidro (Boulogne, Martínez…) cuentan, y la mención puede venir de la descripción', async () => {
+  ['Pertenencia', 'Un LUGAR sin ninguna foto del territorio va con escena IA genérica; las localidades de San Isidro (Boulogne, Martínez…) cuentan, y la mención puede venir de la descripción', async () => {
     const lugar = { tipo: 'lugar', lugar: 'Plaza Mitre', escena: 'a plaza', consultas: ['Plaza Mitre'] };
     const w = mundoPortada({ ...sinFotos, searx: sxMalas(malasPosse), decision: lugar });
     const rs = await armarConPortada(w, { env: { ...SX, FAL_KEY: 'k-fal' }, ctx: CTX(1) });
-    eq([w.falBodies.length, rs.some((r) => r.portada.chango)], [0, false], 'lugar: sin IA ni chango');
+    eq([w.falBodies.length, rs.every((r) => r.portada.chango?.fondo_tipo === 'ia')], [3, true], 'lugar: escena IA genérica');
     const w2 = mundoPortada({ ...sinFotos, searx: [{ titulo: 'Plaza', pagina: 'https://otro.test/plaza-boulogne', img: 'https://fotos.test/b.jpg' }, { titulo: 'Plaza', pagina: 'https://otro.test/plaza', img: 'https://fotos.test/c.jpg' }], decision: lugar });
     await armarConPortada(w2, { env: SX, ctx: CTX(1) });
     eq(w2.imagenes, 1, 'la URL con Boulogne pasa; la que no nombra nada, no');
