@@ -547,7 +547,8 @@ function aprobarView() {
   const head = `<div class="ap-head"><div><h2 class="h2">Para aprobar <span class="count">${R.pending}</span></h2><p class="muted small">${R.pending ? `${R.pending} ${R.pending === 1 ? 'recorte espera' : 'recortes esperan'} tu decisión. Aprobá o rechazá cada versión: las aprobadas se programan; en las rechazadas indicá qué cambiarías.` : 'No hay recortes esperando.'}</p></div>
     <div class="row"><span class="chip ${auto ? 's-conectada' : 'nodot'}" title="${auto ? 'Lo que el analista aprueba entra solo; lo dudoso siempre espera acá. Un rechazo tuyo la vuelve a manual.' : 'Con 19 de los últimos 20 recortes aprobados pasa a automática.'}">Revisión ${auto ? 'automática' : 'manual'}</span>
     ${isContent() ? '' : `<button class="btn sm" data-act="share-open">${icon('link', 15)} Compartir para aprobar</button>`}</div></div>`;
-  const prevs = (c) => { const L = c.reels.filter((r) => r.review === 'rechazado'); return L.length ? `<details class="ap-prev"><summary>${L.length === 1 ? 'Una versión anterior rechazada' : `${L.length} versiones anteriores rechazadas`}</summary>${L.map((r) => `<div class="ap-prev-row">${coverOf(r)}<div><b>${esc(r.title || 'Versión')}</b><p class="small muted">${r.review_note ? `«${esc(r.review_note)}»` : 'Sin comentario'}</p></div></div>`).join('')}</details>` : ''; };
+  const enCamino = (r) => r.redo === 'pedido' || r.redo === 'error';
+  const prevs = (c) => { const L = c.reels.filter((r) => r.review === 'rechazado' && !enCamino(r)); return L.length ? `<details class="ap-prev"><summary>${L.length === 1 ? 'Una versión anterior rechazada' : `${L.length} versiones anteriores rechazadas`}</summary>${L.map((r) => `<div class="ap-prev-row">${coverOf(r)}<div><b>${esc(r.title || 'Versión')}</b><p class="small muted">${r.review_note ? `«${esc(r.review_note)}»` : 'Sin comentario'}</p></div></div>`).join('')}</details>` : ''; };
   const version = (r, i) => `
       <article class="ap-ed" data-id="${r.id}">
         <video src="${esc(vsrc(r))}${r.cover ? '' : '#t=0.5'}" ${r.cover ? `poster="/media/${esc(r.cover)}" preload="none"` : 'preload="metadata"'} controls controlslist="nofullscreen" playsinline></video>
@@ -568,14 +569,17 @@ function aprobarView() {
     return `<section class="card ap-clip" data-clip="${esc(c.clip_id)}" data-n="${P.length}">
     <div class="ap-clip-h"><h2 class="h2">${esc(clipTitle(c))}</h2><p class="small muted">${clipCtx(c)}${ok ? ` · ${ok} ya ${ok === 1 ? 'aprobada' : 'aprobadas'}` : ''}</p></div>
     ${prevs(c)}
+    ${c.reels.some(enCamino) ? `<div class="ap-redo-in"><p class="small"><b>Rehaciéndose</b></p>${redoRows(c)}</div>` : ''}
     <div class="ap-eds">${P.map(version).join('')}</div>
     <div class="ap-foot"><span class="small muted ap-sum">Decidí ${P.length === 1 ? 'la versión' : `las ${P.length} versiones`}</span><button class="btn primary" data-act="ap-confirm" disabled>Confirmar</button></div>
   </section>`; };
-  const redoCard = (c) => `<section class="card ap-redo-card">${c.reels.filter((r) => r.redo === 'pedido' || r.redo === 'error').map((r) => `
+  // las versiones de un recorte que el editor está rehaciendo (o no pudo): van en su tarjeta de pendientes y, si no queda nada pendiente, en «Rehaciéndose»
+  const redoRows = (c) => c.reels.filter(enCamino).map((r) => `
     <div class="ap-prev-row">${coverOf(r)}<div><b>${esc(r.title || clipTitle(c))}</b><p class="small muted">${clipCtx(c)}</p><p class="small">Pediste: «${esc(r.redo_pedido)}»</p>
       ${r.redo === 'error' ? `<p class="banner err small">No se pudo rehacer: ${esc(r.redo_detail)}</p><button class="btn sm" data-act="ap-retry" data-id="${r.id}">${icon('refresh', 14)} Reintentar</button>`
         : r.redo_trabado ? `<p class="banner warn small">Hace más de media hora que la pedimos y no llegó: el editor pudo estar apagado.</p><button class="btn sm" data-act="ap-retry" data-id="${r.id}">${icon('refresh', 14)} Pedirla de nuevo</button>`
-        : `<p class="small ap-wip"><span class="spin"></span> El editor la está rehaciendo con tus cambios; cuando esté, vuelve acá.</p>`}</div></div>`).join('')}</section>`;
+        : `<p class="small ap-wip"><span class="spin"></span> El editor la está rehaciendo con tus cambios; cuando esté, vuelve acá.</p>`}</div></div>`).join('');
+  const redoCard = (c) => `<section class="card ap-redo-card">${redoRows(c)}</section>`;
   const recCard = (c) => { const ok = c.reels.filter((r) => r.review === 'aprobado'), r = ok[0] || c.reels[0];
     return `<div class="ap-prev-row ap-recent" data-clip="${esc(c.clip_id)}">${coverOf(r)}<div class="grow"><b>${esc(r.title || clipTitle(c))}</b><p class="small muted">${clipCtx(c)} · ${ok.length} ${ok.length === 1 ? 'aprobada' : 'aprobadas'}</p>
       <details class="ap-undo"><summary>Retirar</summary><textarea class="input ap-why" rows="2" maxlength="2000" placeholder="Motivo del retiro"></textarea>

@@ -1467,6 +1467,7 @@ kbd { font: 600 11px var(--sans); border: 1px solid var(--line); border-radius: 
 .ap-prev summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
 .ap-prev-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; }
 .ap-prev-row + .ap-prev-row { border-top: 1px solid var(--line-2); }
+.ap-redo-in { margin: 4px 0 12px; padding: 8px 12px; border: 1px dashed var(--line-2); border-radius: 10px; }
 .ap-prev-row > img, .ap-prev-row > video { width: 54px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #0d0d0f; flex: none; }
 .ap-prev-row .grow { flex: 1; min-width: 0; }
 .ap-prev-row p { margin: 2px 0 0; }
