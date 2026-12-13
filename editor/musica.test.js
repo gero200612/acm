@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buscarMusica, llenarBancoMusica, creditoMusica, conCredito, archivoDe } from './musica.js';
 
-const pista = (id, o = {}) => ({ id, title: `Tema ${id}`, creator: `Autor ${id}`, url: `https://x.test/${id}.mp3`, foreign_landing_url: `https://x.test/t/${id}`,
+const pista = (id, o = {}) => ({ id, title: `Tema ${id}`, creator: `Autor ${id}`, url: `https://cdn.freesound.org/${id}.mp3`, foreign_landing_url: `https://x.test/t/${id}`,
   license: 'by', license_version: '4.0', filetype: 'mp3', duration: 120000, genres: ['corporate'], ...o });
 const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(200 * 1024)]);
 const fetchFalso = (resultados) => async (u) => {
@@ -50,4 +50,20 @@ test('el crédito va solo para CC BY y una sola vez', () => {
   assert.equal(conCredito('Hola', { musica: null }), 'Hola');
   assert.ok(conCredito('x'.repeat(2300), res).length <= 2200);
   assert.match(archivoDe('1bc35d8f-2c58-4e9b-aaaa-bbbbbbbbbbbb'), /^ov-[a-f0-9]{16}\.mp3$/);
+});
+
+test('título y autor sin enlaces, menciones ni hashtags', async () => {
+  const r = await buscarMusica('x', { fetchFn: fetchFalso([pista('d1', { title: 'Hola @alguien #voto https://malo.test/x', creator: 'Yo\n\nSeguime en www.spam.test' })]) });
+  assert.equal(r[0].titulo, 'Hola alguien voto');
+  assert.equal(r[0].autor, 'Yo Seguime en');
+});
+
+test('no baja de hosts desconocidos ni sigue redirecciones afuera', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'musica-'));
+  const f = (dest) => async (u) => String(u).startsWith('https://api.openverse.org') ? new Response(JSON.stringify({ results: [pista('e1', { url: 'https://prod-1.storage.jamendo.com/?trackid=1' }), pista('e2', { url: 'https://169.254.169.254/x' })] }))
+    : String(u).includes('jamendo') ? new Response(null, { status: 302, headers: { location: dest } }) : new Response(mp3);
+  const r = await llenarBancoMusica({ dir, porClima: 1, fetchFn: f('http://127.0.0.1/x.mp3') });
+  assert.equal(r.agregadas, 0);
+  assert.ok(r.errores.some((e) => /host no permitido \(127\.0\.0\.1\)/.test(e)));
+  assert.ok(r.errores.some((e) => /host no permitido \(169\.254/.test(e)));
 });

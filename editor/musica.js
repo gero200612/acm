@@ -16,6 +16,9 @@ const BPM = { energico: 120, calido: 90 }; // el Estudio mide el pulso de verdad
 const GENEROS_FUERA = /rap|hip ?hop|spoken|speech|podcast|singer|vocal|a ?capella|comedy|christmas|children/i;
 const NOMBRE_LICENCIA = { by: 'CC BY', cc0: 'CC0', pdm: 'Dominio público' };
 
+// título y autor van al texto de la publicación: sin enlaces, menciones, hashtags, saltos de línea ni comillas que rompan el crédito
+export const limpio = (t) => String(t || '').replace(/https?:\/\/\S+|www\.\S+/gi, '').replace(/[@#«»\n\r\t<>]/g, ' ').replace(/\s+·\s+/g, ' - ')
+  .replace(/[^\p{L}\p{N} .,'’&()!?:+-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 // Una consulta a Openverse: candidatas ya filtradas (música, duración, licencia, mp3 por https).
 export async function buscarMusica(consulta, { fetchFn = fetch, pagina = 1 } = {}) {
   const u = new URL('https://api.openverse.org/v1/audio/');
@@ -26,7 +29,7 @@ export async function buscarMusica(consulta, { fetchFn = fetch, pagina = 1 } = {
   const d = await r.json();
   return (d.results || []).filter((x) => NOMBRE_LICENCIA[x.license] && /^https:\/\//.test(x.url || '') && /^mp3/.test(x.filetype || 'mp3')
     && x.duration >= MIN_S * 1000 && x.duration <= MAX_S * 1000 && !GENEROS_FUERA.test([...(x.genres || []), x.title || ''].join(' ')))
-    .map((x) => ({ id: String(x.id), titulo: String(x.title || 'Sin título').trim(), autor: String(x.creator || 'Autor desconocido').trim(), url: x.url,
+    .map((x) => ({ id: String(x.id), titulo: limpio(x.title) || 'Sin título', autor: limpio(x.creator) || 'Autor desconocido', url: x.url,
       pagina: x.foreign_landing_url || '', licencia: `${NOMBRE_LICENCIA[x.license]}${x.license === 'pdm' ? '' : ` ${x.license_version || ''}`.trimEnd()}` }));
 }
 
@@ -50,12 +53,24 @@ async function bajar(url, destino, fetchFn) {
   await new Promise((r) => setTimeout(r, 3000));
   return bajarUnaVez(url, destino, fetchFn);
 }
+// solo se baja de los servidores de audio que publica Openverse, por https y sin seguir redirecciones a otro lado
+export const HOSTS_AUDIO = /^(prod-\d+\.storage\.jamendo\.com|mp3l\.jamendo\.com|cdn\.freesound\.org|freesound\.org|ccmixter\.org|upload\.wikimedia\.org)$/i;
 async function bajarUnaVez(url, destino, fetchFn) {
-  const r = await fetchFn(url, { headers: { 'User-Agent': 'acm-editor/1.0' }, signal: AbortSignal.timeout(90000) });
+  let u = new URL(url), r;
+  for (let salto = 0; ; salto++) {
+    if (u.protocol !== 'https:' || !HOSTS_AUDIO.test(u.hostname)) throw new Error(`host no permitido (${u.hostname})`);
+    r = await fetchFn(u, { headers: { 'User-Agent': 'acm-editor/1.0' }, redirect: 'manual', signal: AbortSignal.timeout(90000) });
+    if (r.status < 300 || r.status >= 400) break;
+    if (salto >= 3 || !r.headers.get('location')) throw new Error('demasiadas redirecciones');
+    u = new URL(r.headers.get('location'), u);
+  }
   if (!r.ok) throw new Error(`respondió ${r.status}`);
   if (Number(r.headers.get('content-length') || 0) > MAX_BYTES) throw new Error('muy grande');
-  const b = Buffer.from(await r.arrayBuffer());
-  if (b.length > MAX_BYTES || b.length < 100 * 1024) throw new Error(`tamaño raro (${b.length} bytes)`);
+  // se lee de a pedazos y se corta apenas pasa el tope (no se confía en content-length)
+  const partes = []; let n = 0;
+  for await (const p of r.body) { n += p.length; if (n > MAX_BYTES) { await r.body.cancel?.().catch(() => {}); throw new Error('muy grande'); } partes.push(p); }
+  const b = Buffer.concat(partes);
+  if (b.length < 100 * 1024) throw new Error(`tamaño raro (${b.length} bytes)`);
   // mp3: etiqueta ID3 o sincronismo de cuadro; una página de error no pasa
   if (!(b.subarray(0, 3).toString() === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0))) throw new Error('no es un mp3');
   await fs.writeFile(`${destino}.tmp`, b);
