@@ -9,6 +9,8 @@ import { crearAcm } from './acm.js';
 import { crearRunner } from './runner.js';
 import { crearClaude } from './claude.js';
 import { crearBancoFondos, crearCacheBusquedas } from './fondos.js';
+import { llenarBancoMusica } from './musica.js';
+import net from 'node:net';
 import { crearCriterio } from './criterio.js';
 
 // Arma la app con sus piezas; las funciones de criterio (momentos, recetas, revisión) se inyectan desde acá.
@@ -76,4 +78,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
   const srv = app.listen(Number(process.env.PORT || 4000), () => console.log(`Editor en http://localhost:${srv.address().port}`));
   runner.arrancar();
+  // banco de música del Estudio (carpeta compartida, MUSICA_DIR): se completa desde Openverse al arrancar y una vez por día
+  if (process.env.MUSICA_DIR) {
+    net.setDefaultAutoSelectFamilyAttemptTimeout(2000); // Jamendo tarda en aceptar la conexión: 250 ms por IP no alcanza
+    let llenando = false;
+    const llenar = async () => {
+      if (llenando) return; llenando = true;
+      try { const r = await llenarBancoMusica({ dir: process.env.MUSICA_DIR, log: console.log }); console.log(`[musica] banco: ${JSON.stringify(r.por_clima)}, ${r.agregadas} nuevas${r.errores.length ? `, ${r.errores.length} fallaron (${r.errores.slice(0, 3).join(' | ')})` : ''}`); }
+      catch (e) { console.error(`[musica] no se pudo completar el banco: ${e.message}`); }
+      finally { llenando = false; }
+    };
+    setTimeout(llenar, 30000); setInterval(llenar, 24 * 3600e3);
+  }
 }

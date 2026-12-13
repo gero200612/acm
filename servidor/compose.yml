@@ -22,7 +22,9 @@ services:
     environment:
       - ESTUDIO_URL=http://estudio:3700
       - SEARXNG_URL=http://searxng:8080
-    volumes: [editor-data:/data]
+      - MUSICA_DIR=/musica
+    # el editor llena el banco de música (Openverse) y el Estudio lo lee
+    volumes: [editor-data:/data, musica:/musica]
     depends_on: [estudio, searxng]
     mem_limit: 1g
   estudio:
@@ -30,7 +32,9 @@ services:
     image: acm-estudio:local
     restart: unless-stopped
     env_file: [./env/estudio.env]
-    volumes: [estudio-datos:/datos]
+    environment:
+      - ESTUDIO_MUSICA_DIR=/musica
+    volumes: [estudio-datos:/datos, musica:/musica:ro]
     mem_limit: 7g
     cpus: 5
   searxng:
@@ -50,3 +54,4 @@ volumes:
   acm-data:
   editor-data:
   estudio-datos:
+  musica:

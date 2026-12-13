@@ -8,6 +8,7 @@
 //        o, el formato viejo, { review: 'pendiente'|'aprobado'|'rechazado', caption?, hashtags?, notas? }
 //   Un rechazo se rehace UNA vez con corregirReceta(receta, revisión); si vuelve a rechazarse, se descarta (no se entrega).
 // Los de acá abajo son los de relleno: sin momentos, el trabajo termina en 'sin_momentos'.
+import { conCredito } from './musica.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -242,7 +243,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
         R.edicion(e.id, { revision: { ...(R.ediciones(t.id).find((x) => x.id === e.id)?.revision || {}), ...rev } });
         await acm.edicion({
           crudo_id: t.reel_id, clip_id: m.clip_id, moment: { inicio_s: m.inicio_s, fin_s: m.fin_s, ...m.datos }, recipe: paraAcm(e.receta, e.resultado),
-          edicion_id: e.uuid, caption: rev.caption ?? e.receta?.caption ?? m.datos.caption ?? '', hashtags: rev.hashtags ?? e.receta?.hashtags ?? m.datos.hashtags ?? '',
+          edicion_id: e.uuid, caption: conCredito(rev.caption ?? e.receta?.caption ?? m.datos.caption ?? '', e.resultado), hashtags: rev.hashtags ?? e.receta?.hashtags ?? m.datos.hashtags ?? '',
           file_url: `${publicUrl.replace(/\/+$/, '')}/entregas/${e.resultado.archivo_local}`,
           cover_url: e.resultado.portada_local ? `${publicUrl.replace(/\/+$/, '')}/entregas/${e.resultado.portada_local}` : '',
           duration: e.resultado.duracion_s, review,
@@ -288,7 +289,7 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     const pub = publicUrl.replace(/\/+$/, '');
     await acm.edicion({
       crudo_id: t.reel_id, clip_id: m.clip_id, moment: { inicio_s: m.inicio_s, fin_s: m.fin_s, ...m.datos }, recipe: paraAcm(receta, resultado),
-      edicion_id: nueva.uuid, rehace_de: e.uuid, entendido, caption: receta.caption ?? '', hashtags: receta.hashtags ?? '',
+      edicion_id: nueva.uuid, rehace_de: e.uuid, entendido, caption: conCredito(receta.caption ?? '', resultado), hashtags: receta.hashtags ?? '',
       file_url: `${pub}/entregas/${resultado.archivo_local}`, cover_url: resultado.portada_local ? `${pub}/entregas/${resultado.portada_local}` : '',
       duration: res.duracion_s, review: 'pendiente', // lo que pidió una persona lo vuelve a mirar una persona
     });
