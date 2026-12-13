@@ -37,3 +37,8 @@ test('si solo se recalcula el largo no cuenta como cambio (antes entregaba la mi
   const r = await ajustar({ receta: { largo_s: 15.3, gancho: { desde_s: 578.68 } }, pedido: 'algo que no se entiende', momento: { inicio_s: 578, fin_s: 593.68 } });
   assert.ok(r.no_se_puede);
 });
+
+test('con 3 palabras, 2 arriba y el remate abajo', () => {
+  const p = portadaConTexto({ estilo: 'titular' }, 'NOS ESTAMOS FUNDIENDO');
+  assert.deepEqual([p.linea1, p.linea2], ['NOS ESTAMOS', 'FUNDIENDO']);
+});

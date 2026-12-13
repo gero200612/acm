@@ -205,12 +205,12 @@ export const MAX_PUNTUALES = 12;
 // `aCrudo(t)` pasa un segundo del video visto a uno del crudo (los puntuales se guardan en segundos del crudo: no se corren si cambia el ritmo).
 // Texto de portada pedido → lo que el Estudio dibuja de verdad: titular y placa usan linea1/linea2, pregunta y cita usan frase, Chango sus
 // propias líneas (antes solo cambiaba `texto`, que esos estilos no muestran, y la portada salía igual). «Limpia» no lleva texto: pasa a titular.
-// La frase va tal cual: la primera mitad de las palabras arriba y el resto abajo (enorme).
+// La frase va tal cual: la mitad de las palabras (redondeando para arriba) arriba y el resto abajo (enorme).
 export function portadaConTexto(portada = {}, texto = '') {
   const t = String(texto).replace(/\s+/g, ' ').trim().slice(0, 40);
   const p = { ...(portada || {}), texto: t };
   const pal = t.split(' ').filter(Boolean);
-  const corte = pal.length >= 2 ? Math.floor(pal.length / 2) : 0;
+  const corte = pal.length >= 2 ? Math.ceil(pal.length / 2) : 0; // el remate de abajo va enorme: con 3 palabras, 2 arriba y 1 abajo
   let linea1 = pal.slice(0, corte).join(' '), linea2 = pal.slice(corte).join(' ');
   if (linea2.length > 30) { linea1 = t; linea2 = ''; } // no entra abajo: va entera arriba (hasta 40)
   if (p.estilo === 'pregunta' || p.estilo === 'cita') { p.frase = t; delete p.linea1; delete p.linea2; }
