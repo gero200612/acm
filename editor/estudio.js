@@ -6,7 +6,11 @@ import { pipeline } from 'node:stream/promises';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function crearEstudio({ url, empresa, clave, intervaloMs = 2000, esperaMaxMs = 6 * 3600e3, fetchFn = fetch } = {}) {
+// Mientras el Estudio se reinicia (cada vez que se actualiza) no contesta o contesta 502/503/504: eso no es un
+// fallo de la edición. Se reintenta hasta `caidaMaxMs`; y si al volver ya no conoce el trabajo (404), se pide de nuevo.
+const esCaida = (e) => e?.name === 'TypeError' || e?.name === 'TimeoutError' || e?.name === 'AbortError' || /fetch failed|ECONNREFUSED|ECONNRESET|socket/i.test(`${e?.message} ${e?.cause?.code || ''}`) || [502, 503, 504].includes(e?.status);
+
+export function crearEstudio({ url, empresa, clave, intervaloMs = 2000, esperaMaxMs = 6 * 3600e3, caidaMaxMs = 10 * 60e3, reintentoMs = 5000, fetchFn = fetch } = {}) {
   const base = String(url || '').replace(/\/+$/, '');
   const headers = (extra = {}) => ({ 'X-Empresa': empresa || '', Authorization: `Bearer ${clave || ''}`, ...extra });
   // la clave del Estudio viaja solo al Estudio: rutas relativas o links absolutos del mismo origen que ESTUDIO_URL; cualquier otro, error
@@ -21,16 +25,34 @@ export function crearEstudio({ url, empresa, clave, intervaloMs = 2000, esperaMa
     if (!base) throw new Error('Falta ESTUDIO_URL');
     return base + (r.startsWith('/') ? '' : '/') + r;
   };
-  const pedir = async (method, ruta, body) => {
+  const pedirUnaVez = async (method, ruta, body) => {
     if (!base) throw new Error('Falta ESTUDIO_URL');
     const r = await fetchFn(base + ruta, { method, headers: headers(body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60000) });
     if (!r.ok) {
       // el motivo (p. ej. qué campo rechazó el esquema) queda en el error de la edición, así se ve en el registro y en ACM
       let motivo = ''; try { const j = await r.json(); motivo = (j.errores || []).map((e) => `${e.ruta}: ${e.mensaje}`).join('; ') || j.error || ''; } catch {}
-      throw new Error(`El Estudio respondió ${r.status} en ${method} ${ruta}${motivo ? ` (${String(motivo).slice(0, 300)})` : ''}`);
+      throw Object.assign(new Error(`El Estudio respondió ${r.status} en ${method} ${ruta}${motivo ? ` (${String(motivo).slice(0, 300)})` : ''}`), { status: r.status });
     }
     return r.json();
   };
+  const pedir = async (method, ruta, body) => {
+    const t0 = Date.now();
+    for (;;) {
+      try { return await pedirUnaVez(method, ruta, body); }
+      catch (e) {
+        if (!esCaida(e) || Date.now() - t0 > caidaMaxMs) throw e;
+        await dormir(reintentoMs);
+      }
+    }
+  };
+  // Manda el trabajo y espera; si el Estudio se reinició y lo perdió (404 al consultarlo), lo manda de nuevo (hasta 3 veces).
+  async function trabajo(ruta, pedido, alAvanzar) {
+    for (let vez = 1; ; vez++) {
+      const { id } = await pedir('POST', ruta, pedido);
+      try { return await esperar(`${ruta}/${id}`, alAvanzar); }
+      catch (e) { if (e?.status !== 404 || vez >= 3) throw e; }
+    }
+  }
   async function esperar(ruta, alAvanzar) {
     const t0 = Date.now();
     for (;;) {
@@ -44,18 +66,15 @@ export function crearEstudio({ url, empresa, clave, intervaloMs = 2000, esperaMa
   }
   return {
     async transcribir(urlVideo, alAvanzar) {
-      const { id } = await pedir('POST', '/v1/transcribir', { url: urlVideo });
-      return esperar(`/v1/transcribir/${id}`, alAvanzar);
+      return trabajo('/v1/transcribir', { url: urlVideo }, alAvanzar);
     },
     // pedido: {url, palabras, inicio_s, fin_s, receta}
     async editarRecorte(pedido, alAvanzar) {
-      const { id } = await pedir('POST', '/v1/editar-recorte', pedido);
-      return esperar(`/v1/editar-recorte/${id}`, alAvanzar);
+      return trabajo('/v1/editar-recorte', pedido, alAvanzar);
     },
     // mirar el crudo: planillas de cuadros {version, duracion_s, cada_s, planillas:[{ruta, desde_s, hasta_s, tiempos_s}]}
     async mirar(pedido, alAvanzar) {
-      const { id } = await pedir('POST', '/v1/mirar', pedido);
-      return esperar(`/v1/mirar/${id}`, alAvanzar);
+      return trabajo('/v1/mirar', pedido, alAvanzar);
     },
     // un cuadro (imagen) del Estudio, para que lo mire el analista: {tipo, base64}
     async cuadro(ruta) {
