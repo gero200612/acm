@@ -67,3 +67,15 @@ test('no baja de hosts desconocidos ni sigue redirecciones afuera', async () => 
   assert.ok(r.errores.some((e) => /host no permitido \(127\.0\.0\.1\)/.test(e)));
   assert.ok(r.errores.some((e) => /host no permitido \(169\.254/.test(e)));
 });
+
+test('el tope de descargas por vuelta se reparte entre los climas: el primero no deja sin nada al segundo', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'musica-tope-'));
+  let n = 0;
+  const f = async (u) => {
+    if (!String(u).startsWith('https://api.openverse.org')) return new Response(mp3, { status: 200 });
+    return new Response(JSON.stringify({ results: Array.from({ length: 20 }, () => pista(`t${n++}`)) }), { status: 200 });
+  };
+  const r = await llenarBancoMusica({ dir, fetchFn: f });
+  assert.equal(r.agregadas, 40);
+  assert.deepEqual(r.por_clima, { energico: 20, calido: 20 });
+});

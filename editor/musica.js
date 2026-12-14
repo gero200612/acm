@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const POR_CLIMA = 60;
-const POR_AUTOR = 3, MIN_S = 60, MAX_S = 330, MAX_BYTES = 15 * 1024 * 1024, PAGINAS = 2, TOPE_DESCARGAS = 40 /* por vuelta */;
+const POR_AUTOR = 3, MIN_S = 60, MAX_S = 330, MAX_BYTES = 15 * 1024 * 1024, PAGINAS = 2, TOPE_DESCARGAS = 40 /* por vuelta, repartido entre los climas: si no, el primero se lo lleva todo */;
 // consultas cortas en inglés (los títulos y etiquetas de Jamendo están en inglés); casi todas piden instrumental para no tapar la voz
 export const CONSULTAS = {
   energico: ['upbeat instrumental', 'energetic instrumental', 'corporate upbeat', 'motivational instrumental', 'rock instrumental', 'electronic upbeat', 'pop instrumental', 'funk instrumental'],
@@ -86,22 +86,24 @@ export async function llenarBancoMusica({ dir, fetchFn = fetch, porClima = POR_C
   const guardar = async () => { await fs.writeFile(`${indicePath}.tmp`, JSON.stringify(indice, null, 1)); await fs.rename(`${indicePath}.tmp`, indicePath); };
   const tiene = new Set(indice.map((p) => p.archivo)), errores = [];
   let agregadas = 0;
+  const topeClima = Math.ceil(TOPE_DESCARGAS / Object.keys(CONSULTAS).length);
   for (const clima of Object.keys(CONSULTAS)) {
     const autores = new Map();
+    let deEste = 0;
     for (const p of indice.filter((x) => x.clima === clima)) { const a = (String(p.licencia).match(/» de (.+?) · /) || [])[1] || ''; autores.set(a, (autores.get(a) || 0) + 1); }
     const falta = () => porClima - indice.filter((x) => x.clima === clima).length;
     buscar: for (const consulta of CONSULTAS[clima]) {
       for (let pagina = 1; pagina <= PAGINAS; pagina++) {
-        if (falta() <= 0 || agregadas >= TOPE_DESCARGAS) break buscar;
+        if (falta() <= 0 || deEste >= topeClima) break buscar;
         let cand;
         try { cand = await buscarMusica(consulta, { fetchFn, pagina }); } catch (e) { errores.push(`«${consulta}»: ${e.message}`); if (e.limite) break buscar; break; }
         for (const c of cand) {
-          if (falta() <= 0 || agregadas >= TOPE_DESCARGAS) break buscar;
+          if (falta() <= 0 || deEste >= topeClima) break buscar;
           const archivo = archivoDe(c.id);
           if (tiene.has(archivo) || (autores.get(c.autor) || 0) >= POR_AUTOR) continue;
           try { await bajar(c.url, path.join(dir, archivo), fetchFn); } catch (e) { errores.push(`${c.titulo}: ${e.message}`); continue; }
           indice.push({ archivo, clima, bpm: BPM[clima], licencia: textoLicencia(c) });
-          tiene.add(archivo); autores.set(c.autor, (autores.get(c.autor) || 0) + 1); agregadas++;
+          tiene.add(archivo); autores.set(c.autor, (autores.get(c.autor) || 0) + 1); agregadas++; deEste++;
           await guardar(); // de a una: si se corta, lo bajado ya cuenta
           log(`[musica] ${clima}: «${c.titulo}» de ${c.autor} (${c.licencia})`);
         }
