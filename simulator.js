@@ -125,6 +125,7 @@ export function startSimulator(port = 0) {
       log.push('adset ' + JSON.stringify({ b: params.lifetime_budget, db: params.daily_budget, s: params.start_time, e: params.end_time, f: params.frequency_control_specs, t: params.targeting }));
       const id = 'SET' + (adsets.size + 1); adsets.set(id, { daily_budget: params.daily_budget, end_time: params.end_time, status: params.status, targeting: params.targeting }); return send(res, 200, { id });
     }
+    if (p === '/graph/act_999/adcreatives') log.push('creative ' + JSON.stringify({ ig: params.instagram_user_id || '', page: params.object_id || '', story: params.object_story_id || '' }));
     if (p === '/graph/act_999/adcreatives') return params.source_instagram_media_id === 'MBAD' ? send(res, 400, { error: { code: 368, message: 'El anuncio infringe las políticas (policy)' } })
       : params.source_instagram_media_id || params.object_story_id ? send(res, 200, { id: 'CR1' }) : send(res, 400, { error: { message: 'sin media' } });
     if (p === '/graph/act_999/ads') { log.push('ad ' + JSON.stringify({ name: params.name })); return send(res, 200, { id: 'AD1' }); }

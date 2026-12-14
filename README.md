@@ -21,7 +21,7 @@ npm run dev        # http://localhost:3000, contraseña "admin"
 | `EDITOR_PUBLIC_URL` | dirección pública del orquestador: de ahí, y solo de ahí, ACM baja las ediciones |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | avisos y resumen diario por Telegram; sin ellos no se manda nada (los avisos quedan anotados) |
 | `YOUTUBE_DAILY_QUOTA` | publicaciones de YouTube por día entre todos los proyectos (100 si falta) |
-| `ACM_MARKETING_CYCLE` | `off` apaga el ciclo de pauta de cada 6 h |
+| `ACM_MARKETING_CYCLE` | `off` apaga el ciclo de pauta (revisa cada 6 h, cambia la pauta cada 36 h) |
 | `ACM_YT_ANALYTICS` | `1` pide también las métricas de YouTube Analytics (necesita un permiso aparte) |
 
 ## Avisos por Telegram

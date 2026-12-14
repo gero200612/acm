@@ -1252,13 +1252,13 @@ function scheduleCheck({ id, reel_id, account_id, scheduled_at }, also = null) {
   }
   const reel = get('SELECT clip_id, review FROM reels WHERE id = ?', reel_id);
   if (!reel?.clip_id) return null;
-  const network = get('SELECT network FROM accounts WHERE id = ?', account_id).network;
+  const { network, publico } = get('SELECT network, publico FROM accounts WHERE id = ?', account_id);
   const live = "p.status IN ('programado', 'publicando', 'publicado')";
-  const siblings = all(`SELECT a.network, p.scheduled_at, p.account_id FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
+  const siblings = all(`SELECT a.network, a.publico, p.scheduled_at, p.account_id FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
     WHERE (r.clip_id = ? OR substr(r.clip_id, 1, ?) = ?) AND p.id IS NOT ? AND p.id IS NOT ? AND ${live}`, clipBase(reel.clip_id), clipBase(reel.clip_id).length + 1, `${clipBase(reel.clip_id)}~`, id ?? null, also);
   const dayCount = get(`SELECT count(*) n FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.account_id = ? AND substr(p.scheduled_at, 1, 10) = ? AND p.id IS NOT ? AND p.id IS NOT ? AND ${live}`,
     account_id, String(scheduled_at).slice(0, 10), id ?? null, also).n;
-  return scheduleBlocked({ reel_id, account_id, network, scheduled_at, clip_id: reel.clip_id, review: reel.review },
+  return scheduleBlocked({ reel_id, account_id, network, publico, scheduled_at, clip_id: reel.clip_id, review: reel.review },
     { siblings, sameReelSameNetwork: false, dayCount, networkCap: NETWORK_CAPS[network], tz: TZ });
 }
 const schedAt = (v) => { const m = String(v || '').trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/); return m ? `${m[1]} ${m[2]}` : ''; };
@@ -2046,7 +2046,7 @@ async function leerMetricas() {
 }
 if (process.env.ACM_SCHEDULER !== 'off') { setInterval(leerMetricas, 6 * 3600e3); setTimeout(leerMetricas, 60e3); }
 
-// pauta: cada 6 h el ciclo de marketing decide qué promocionar y mueve o corta la plata (ACM_MARKETING_CYCLE=off lo apaga).
+// pauta: cada 6 h el ciclo de marketing revisa los frenos; qué promocionar y cuánta plata mueve o corta lo cambia cada 36 h (CHANGE_EVERY_HOURS). ACM_MARKETING_CYCLE=off lo apaga.
 // Los adaptadores se arman por proyecto con sus credenciales de pauta; sin credenciales el ciclo avisa "sin adaptadores" y no toca nada.
 // Un demo o un proyecto sin presupuesto con anuncios activos también entra: arma adaptadores solo de pausa y el ciclo frena todo.
 let marketingCorriendo = false;

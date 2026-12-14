@@ -115,7 +115,9 @@ export function metaAdapter(ctx) {
     // el adId es el ID del conjunto de anuncios: ahí viven el presupuesto diario, el fin y el pausado
     async promote(post, dailyUsd) {
       const p = ctx.project(), { campaignId } = await ensureCampaign(p);
-      const acc = ctx.accountCreds(post.network) || {};
+      // la página o el IG que publicó ESTE post: con varias cuentas por red, la primera no sirve (Meta rechaza un IG ajeno al medio)
+      const acc = ctx.accountCreds(post.network, post.account_id);
+      if (!acc) throw new Error(`La cuenta que publicó el post ${post.id} no está conectada: no se puede armar el anuncio.`);
       const creative = post.network === 'facebook'
         ? { object_story_id: String(post.external_id).includes('_') ? post.external_id : `${acc.pageId}_${post.external_id}` }
         : { object_id: acc.pageId, instagram_user_id: acc.instagramBusinessId, source_instagram_media_id: post.external_id };

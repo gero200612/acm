@@ -32,15 +32,17 @@ export function defaultAdsNetworks(kind) { return { meta: true, youtube: true, t
 export const NETWORK_CAPS = { instagram: 100, facebook: 30, tiktok: 15, youtube: null };
 export const youtubeShare = (totalQuota, activeProjects) => Math.floor((Number(totalQuota) || 0) / Math.max(1, Number(activeProjects) || 1));
 
-export const SPACING_MIN = 180;            // misma red, hermanas del mismo recorte: 3 h entre una y otra
+// Gero 14/12: un día entre el mismo recorte en dos cuentas de la misma red, o en cuentas de públicos distintos (antes 3 h y solo misma red).
+// El mismo video en las redes de UNA cuenta-público (su IG, su FB, su YouTube...) puede salir el mismo día.
+export const SPACING_MIN = 24 * 60;
 export const WINDOW = ['08:00', '23:00'];  // horario permitido, hora local (ambos extremos valen)
 // hm = 'HH:MM' (o una fecha-hora local 'YYYY-MM-DD HH:MM'): ¿está dentro del horario de publicación?
 export function withinWindow(hm) { const t = String(hm).slice(-5); return t >= WINDOW[0] && t <= WINDOW[1]; }
 const toMin = (s) => new Date(String(s).replace(' ', 'T') + ':00Z').getTime() / 6e4; // 'YYYY-MM-DD HH:MM' como minutos (la hora local no cambia con el huso)
 
 // Por qué no se puede programar (o publicar) esta publicación (null = se puede). Pura: todo lo que necesita viene en ctx.
-// post = {reel_id, account_id, network, scheduled_at 'YYYY-MM-DD HH:MM' local, clip_id, review}
-// ctx = {siblings:[{network, scheduled_at, account_id}], sameReelSameNetwork, dayCount, networkCap, tz}
+// post = {reel_id, account_id, network, publico (de la cuenta), scheduled_at 'YYYY-MM-DD HH:MM' local, clip_id, review}
+// ctx = {siblings:[{network, scheduled_at, account_id, publico}], sameReelSameNetwork, dayCount, networkCap, tz}
 export function scheduleBlocked(post, ctx = {}) {
   const at = String(post.scheduled_at || '').slice(0, 16);
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at)) return 'La fecha no es válida.';
@@ -49,9 +51,10 @@ export function scheduleBlocked(post, ctx = {}) {
   if (!withinWindow(hm)) return `Solo se publica entre las ${WINDOW[0]} y las ${WINDOW[1]} (hora de Argentina).`;
   if (ctx.sameReelSameNetwork) return 'El mismo reel en dos cuentas de la misma red hace que la red las bloquee.';
   for (const s of ctx.siblings || []) {
-    if (s.network !== post.network) continue;
+    const otroPublico = (s.publico || '') !== (post.publico || '');
+    if (s.network !== post.network && !otroPublico) continue;
     const gap = Math.abs(toMin(at) - toMin(String(s.scheduled_at).slice(0, 16)));
-    if (gap < SPACING_MIN) return `Tiene que haber al menos 3 horas entre las versiones del mismo recorte en la misma red (la otra sale ${String(s.scheduled_at).slice(0, 16)}).`;
+    if (gap < SPACING_MIN) return `Tiene que haber al menos 1 día entre el mismo recorte en ${s.network === post.network ? 'dos cuentas de la misma red' : 'cuentas de públicos distintos'} (la otra sale ${String(s.scheduled_at).slice(0, 16)}).`;
   }
   if (ctx.networkCap != null && (ctx.dayCount || 0) >= ctx.networkCap) return `Ya se llegó al tope de ${ctx.networkCap} publicaciones por día en esta red.`;
   return null;

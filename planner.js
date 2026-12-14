@@ -81,7 +81,7 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
     if (!bySlot.has(p.account_id)) bySlot.set(p.account_id, []);
     bySlot.get(p.account_id).push(absMin(p.scheduled_at));
     const c = clipOf.get(p.reel_id);
-    if (c) { if (!sibs.has(c)) sibs.set(c, []); sibs.get(c).push({ network: p.network, scheduled_at: String(p.scheduled_at).slice(0, 16), account_id: p.account_id }); }
+    if (c) { if (!sibs.has(c)) sibs.set(c, []); sibs.get(c).push({ network: p.network, publico: byId.get(p.account_id)?.publico || '', scheduled_at: String(p.scheduled_at).slice(0, 16), account_id: p.account_id }); }
   }
   const ytCap = youtubeShare(youtubeQuota, activeProjects);
 
@@ -105,7 +105,7 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
     for (const m of times) {
       const at = `${date} ${minHm(m)}`, abs = absMin(at);
       if ((bySlot.get(a.id) || []).some((x) => Math.abs(x - abs) < OWN_GAP)) continue;
-      const why = scheduleBlocked({ reel_id: ed.id, account_id: a.id, network: a.network, scheduled_at: at, clip_id: ed.clip_id, review: ed.review },
+      const why = scheduleBlocked({ reel_id: ed.id, account_id: a.id, network: a.network, publico: a.publico || '', scheduled_at: at, clip_id: ed.clip_id, review: ed.review },
         { siblings: (ed.clip_id && sibs.get(clipBase(ed.clip_id))) || [], sameReelSameNetwork: false, dayCount: dayCount.get(a.id) || 0, networkCap: NETWORK_CAPS[a.network], tz });
       if (why) continue;
       out.push({ reel_id: ed.id, account_id: a.id, scheduled_at: at });
@@ -114,7 +114,7 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
       if (a.network === 'youtube') ytDay++;
       if (!bySlot.has(a.id)) bySlot.set(a.id, []);
       bySlot.get(a.id).push(abs);
-      if (ed.clip_id) { const k = clipBase(ed.clip_id); if (!sibs.has(k)) sibs.set(k, []); sibs.get(k).push({ network: a.network, scheduled_at: at, account_id: a.id }); }
+      if (ed.clip_id) { const k = clipBase(ed.clip_id); if (!sibs.has(k)) sibs.set(k, []); sibs.get(k).push({ network: a.network, publico: a.publico || '', scheduled_at: at, account_id: a.id }); }
       return true;
     }
     return false;

@@ -37,17 +37,17 @@ import { startSandbox, startFakeEditor, recorridoCases } from './recorrido.js';
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: dio ${JSON.stringify(a)}, se esperaba ${JSON.stringify(b)}`); };
 const yes = (cond, what) => { if (!cond) throw new Error(what); };
 
-// cuentas de IG y ediciones aprobadas en recortes de a 3 hermanas (para los casos del planificador)
-function planFixture(nAccounts, nClips) {
+// cuentas de IG y ediciones aprobadas en recortes de a `hermanas` versiones (para los casos del planificador)
+function planFixture(nAccounts, nClips, hermanas = 3) {
   const accounts = Array.from({ length: nAccounts }, (_, i) => ({ id: i + 1, network: 'instagram', status: 'conectada', posts_per_day: 3 }));
-  const bank = Array.from({ length: nClips * 3 }, (_, i) => ({ id: 100 + i, clip_id: `clip${Math.floor(i / 3)}`, review: 'aprobado', expires_at: '', recipe: null }));
+  const bank = Array.from({ length: nClips * hermanas }, (_, i) => ({ id: 100 + i, clip_id: `clip${Math.floor(i / hermanas)}`, review: 'aprobado', expires_at: '', recipe: null }));
   return { accounts, bank };
 }
-// ¿las hermanas de cada recorte están a 3 h o más entre sí?
+// ¿las hermanas de cada recorte salen en días distintos? (un día entre el mismo recorte en dos cuentas de la misma red)
 function siblingsOk(plan, bank) {
   const clip = new Map(bank.map((e) => [e.id, e.clip_id]));
   const t = (at) => Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
-  return plan.every((a) => plan.every((b) => a === b || clip.get(a.reel_id) !== clip.get(b.reel_id) || a.scheduled_at.slice(0, 10) !== b.scheduled_at.slice(0, 10) || Math.abs(t(a.scheduled_at) - t(b.scheduled_at)) >= 180));
+  return plan.every((a) => plan.every((b) => a === b || clip.get(a.reel_id) !== clip.get(b.reel_id) || a.scheduled_at.slice(0, 10) !== b.scheduled_at.slice(0, 10) || Math.abs(t(a.scheduled_at) - t(b.scheduled_at)) >= 1440));
 }
 
 // proyecto con pauta, cuentas y publicaciones para el ciclo de marketing; adaptadores falsos que anotan lo que se les pide
@@ -459,14 +459,16 @@ function cases(video, sim) {
       eq(defaultAdsNetworks('club'), { meta: true, youtube: true, tiktok: true }, 'club');
       eq(defaultAdsNetworks('comercial'), { meta: true, youtube: true, tiktok: true }, 'comercial');
     }],
-    ['Circuito', 'Regla: dos versiones del recorte en la misma red van con 3 h de distancia, en otra red no importa', async () => {
-      const post = (at, network = 'instagram', account_id = 1) => ({ reel_id: 1, account_id, network, scheduled_at: at, clip_id: 'c1', review: 'aprobado' });
+    ['Circuito', 'Regla: el mismo recorte va con 1 día de distancia en la misma red o en cuentas de otro público; en otra red del mismo público no importa', async () => {
+      const post = (at, network = 'instagram', account_id = 1, publico = 'vecinos') => ({ reel_id: 1, account_id, network, publico, scheduled_at: at, clip_id: 'c1', review: 'aprobado' });
       const ctx = (sib) => ({ siblings: sib, dayCount: 0, networkCap: 100, tz: 'America/Argentina/Buenos_Aires' });
-      const otra = { network: 'instagram', scheduled_at: '2026-12-01 10:00', account_id: 2 };
-      yes(/3 horas/.test(scheduleBlocked(post('2026-12-01 12:59'), ctx([otra]))), 'a 2 h 59 min tendría que bloquear');
-      yes(/3 horas/.test(scheduleBlocked(post('2026-12-01 09:01'), ctx([{ ...otra, scheduled_at: '2026-12-01 12:00' }]))), 'la hermana sale 2 h 59 min después: también bloquea');
-      eq(scheduleBlocked(post('2026-12-01 13:00'), ctx([otra])), null, 'a 3 h');
-      eq(scheduleBlocked(post('2026-12-01 10:00', 'facebook', 3), ctx([otra])), null, 'otra red a 0 min');
+      const otra = { network: 'instagram', publico: 'vecinos', scheduled_at: '2026-12-01 10:00', account_id: 2 };
+      yes(/1 día/.test(scheduleBlocked(post('2026-12-02 09:59'), ctx([otra]))), 'misma red a 23 h 59 min tendría que bloquear');
+      yes(/1 día/.test(scheduleBlocked(post('2026-11-30 10:01'), ctx([otra]))), 'la hermana sale 23 h 59 min después: también bloquea');
+      eq(scheduleBlocked(post('2026-12-02 10:00'), ctx([otra])), null, 'misma red a 1 día');
+      eq(scheduleBlocked(post('2026-12-01 10:00', 'facebook', 3), ctx([otra])), null, 'otra red del mismo público a 0 min');
+      yes(/públicos distintos/.test(scheduleBlocked(post('2026-12-01 18:00', 'facebook', 3, 'jovenes'), ctx([otra]))), 'otra red de otro público a 8 h bloquea');
+      eq(scheduleBlocked(post('2026-12-02 10:00', 'facebook', 3, 'jovenes'), ctx([otra])), null, 'otro público a 1 día');
     }],
     ['Circuito', 'Regla: solo de 08:00 a 23:00 hora local', async () => {
       const at = (hm) => scheduleBlocked({ reel_id: 1, account_id: 1, network: 'tiktok', scheduled_at: `2026-12-01 ${hm}`, clip_id: 'c', review: 'aprobado' }, { siblings: [], dayCount: 0, networkCap: 15 });
@@ -554,27 +556,33 @@ function cases(video, sim) {
       yes(plan.every((p) => !pub.get(p.reel_id) || pub.get(p.reel_id) === acc.get(p.account_id)), 'ninguna edición fue a una cuenta de otro público');
       yes(plan.some((p) => p.account_id === 2 && pub.get(p.reel_id) === 'jovenes'), 'la cuenta de jóvenes recibió de jóvenes');
     }],
-    ['Circuito', 'Planificador: un momento compartido entre dos públicos (clip «base~público») va uno a cada público y en la misma red quedan a 3 h, como versiones del mismo recorte', async () => {
+    ['Circuito', 'Planificador: un momento compartido entre dos públicos (clip «base~público») va uno a cada público, en días distintos (versiones del mismo recorte)', async () => {
       const accounts = [{ id: 1, network: 'instagram', status: 'conectada', posts_per_day: 3, publico: 'vecinos' }, { id: 2, network: 'instagram', status: 'conectada', posts_per_day: 3, publico: 'jovenes' }];
       const bank = [{ id: 1, clip_id: 'c9-1-p1~vecinos', publico: 'vecinos', review: 'aprobado', expires_at: '', recipe: null }, { id: 2, clip_id: 'c9-1-p1~jovenes', publico: 'jovenes', review: 'aprobado', expires_at: '', recipe: null }];
       const plan = planDay({ accounts, bank, existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });
-      eq(plan.map((p) => [p.reel_id, p.account_id]).sort(), [[1, 1], [2, 2]], 'cada recorte a su público');
-      const t = (at) => Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
-      yes(Math.abs(t(plan[0].scheduled_at) - t(plan[1].scheduled_at)) >= 180, 'separados 3 h en Instagram');
+      eq(plan.length, 1, 'el mismo día sale uno solo');
+      const otro = planDay({ accounts, bank, existingPosts: plan.map((p) => ({ ...p, status: 'programado' })), date: '2026-12-02', now: '2026-12-01 07:31' });
+      eq([...plan, ...otro].map((p) => [p.reel_id, p.account_id]).sort(), [[1, 1], [2, 2]], 'cada recorte a su público');
+      yes(new Date(otro[0].scheduled_at.replace(' ', 'T')) - new Date(plan[0].scheduled_at.replace(' ', 'T')) >= 864e5, 'separados un día');
       eq(clipBase('c9-1-p1~jovenes'), 'c9-1-p1', 'la base del clip');
       eq(clipBase('c9-1-3'), 'c9-1-3', 'un clip común queda igual');
     }],
-    ['Circuito', 'Planificador: 7 cuentas de IG y 21 ediciones, 3 por cuenta, en horario, sin repetir edición y con las hermanas a 3 h', async () => {
-      const { accounts, bank } = planFixture(7, 7);
+    ['Circuito', 'Planificador: 7 cuentas de IG y 21 recortes, 3 por cuenta, en horario y sin repetir edición', async () => {
+      const { accounts, bank } = planFixture(7, 21, 1);
       const plan = planDay({ accounts, bank, existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });
       eq(plan.length, 21, 'publicaciones');
       for (const a of accounts) eq(plan.filter((p) => p.account_id === a.id).length, 3, `cuenta ${a.id}`);
       yes(plan.every((p) => withinWindow(p.scheduled_at)), 'fuera de 08:00-23:00');
       eq(new Set(plan.map((p) => p.reel_id)).size, 21, 'edición repetida en IG');
-      yes(siblingsOk(plan, bank), 'hermanas a menos de 3 h');
+      yes(siblingsOk(plan, bank), 'hermanas el mismo día');
+    }],
+    ['Circuito', 'Planificador: 3 versiones de un recorte y 3 cuentas de IG: sale una sola por día', async () => {
+      const { accounts, bank } = planFixture(3, 1);
+      const plan = planDay({ accounts, bank, existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });
+      eq(plan.length, 1, 'una por día');
     }],
     ['Circuito', 'Planificador: correr dos veces con una edición nueva en el medio agrega solo esa, sin mover ni duplicar', async () => {
-      const { accounts, bank } = planFixture(7, 7);
+      const { accounts, bank } = planFixture(7, 21, 1);
       const first = planDay({ accounts, bank: bank.slice(0, 18), existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });
       eq(first.length, 18, 'primera tanda');
       const again = planDay({ accounts, bank: bank.slice(0, 18), existingPosts: first.map((p) => ({ ...p, status: 'programado' })), date: '2026-12-01', now: '2026-12-01 07:31' });
@@ -583,10 +591,10 @@ function cases(video, sim) {
       eq(nuevo.map((p) => p.reel_id), [bank[18].id], 'solo la edición nueva');
       const todo = [...first, ...nuevo];
       eq(new Set(todo.map((p) => `${p.reel_id}|${p.account_id}`)).size, 19, 'sin duplicados');
-      yes(siblingsOk(todo, bank), 'hermanas a menos de 3 h después de sumar la nueva');
+      yes(siblingsOk(todo, bank), 'hermanas el mismo día después de sumar la nueva');
     }],
     ['Circuito', 'Planificador: 10 ediciones para 21 lugares programa 10 sin repetir; vacío dos días seguidos alerta falta_material una vez', async () => {
-      const { accounts, bank } = planFixture(7, 4);
+      const { accounts, bank } = planFixture(7, 10, 1);
       const plan = planDay({ accounts, bank: bank.slice(0, 10), existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });
       eq(plan.length, 10, 'programadas'); eq(new Set(plan.map((p) => p.reel_id)).size, 10, 'repetidas');
       const db = new DatabaseSync(':memory:');
@@ -809,6 +817,37 @@ function cases(video, sim) {
       eq(Object.keys(adsFixture({ nets: '{"meta":true,"youtube":false,"tiktok":false}' }).adapters()), ['meta'], 'solo las redes encendidas');
       eq(Object.keys(adsFixture({ creds: { adAccountId: '999', accessToken: 'EAAx12345678' } }).adapters()), ['meta'], 'solo las redes con credenciales');
     }],
+    ['Pauta real', 'Meta con varias cuentas por red: el anuncio sale desde el IG o la página que publicó el post, no desde la primera cuenta', async () => {
+      const f = adsFixture({ nets: '{"meta":true,"youtube":false,"tiktok":false}' });
+      f.d.prepare("INSERT INTO accounts (id, project_id, network, creds) VALUES (5, 1, 'instagram', ?), (6, 1, 'facebook', ?)").run(ADS_VAULT.seal({ pageId: 'PAGE2', instagramBusinessId: 'IG2' }), ADS_VAULT.seal({ pageId: 'PAGE2' }));
+      const A = f.adapters().meta, mark = sim.log.length;
+      await A.promote({ id: 1, external_id: 'M2', network: 'instagram', account_id: 5 }, 5);
+      await A.promote({ id: 2, external_id: 'V2', network: 'facebook', account_id: 6 }, 5);
+      const cr = sim.log.slice(mark).filter((l) => l.startsWith('creative ')).map((l) => JSON.parse(l.slice(9)));
+      eq([cr[0].ig, cr[0].page], ['IG2', 'PAGE2'], 'IG de la cuenta 5');
+      eq(cr[1].story, 'PAGE2_V2', 'página de la cuenta 6');
+      f.d.prepare("UPDATE accounts SET status = 'desconectada' WHERE id = 5").run();
+      let e; try { await f.adapters().meta.promote({ id: 3, external_id: 'M3', network: 'instagram', account_id: 5 }, 5); } catch (x) { e = x; }
+      yes(e && /no está conectada/.test(e.message), 'cuenta desconectada: no usa otra');
+      // el ciclo le pasa la cuenta de cada post
+      const g = adsFixture({ nets: '{"meta":true,"youtube":false,"tiktok":false}' });
+      g.d.prepare("INSERT INTO accounts (id, project_id, network, creds) VALUES (5, 1, 'instagram', ?)").run(ADS_VAULT.seal({ pageId: 'PAGE2', instagramBusinessId: 'IG2' }));
+      g.post(7, 5, 'M7'); const m2 = sim.log.length; await g.run();
+      eq(sim.log.slice(m2).filter((l) => l.startsWith('creative ')).map((l) => JSON.parse(l.slice(9)).ig), ['IG2'], 'el ciclo promociona desde la cuenta que publicó');
+    }],
+    ['Pauta real', 'Los cambios de pauta esperan 36 h desde el último reparto; los frenos (fecha máxima) corren igual', async () => {
+      const f = adsFixture({ nets: '{"meta":true,"youtube":false,"tiktok":false}' });
+      f.post(1, 1, 'M1');
+      eq((await f.run()).promoted, 1, 'primer ciclo promociona');
+      f.post(2, 4, 'V9');
+      eq((await f.run({ now: () => '2026-11-22 21:59' })).skipped, 'esperando para analizar', 'a las 35 h 59 espera');
+      eq(f.d.prepare("SELECT count(*) n FROM promotions").get().n, 1, 'sin anuncios nuevos');
+      const r = await f.run({ now: () => '2026-11-22 22:00' });
+      eq(r.skipped, undefined, 'a las 36 h no espera');
+      eq(f.d.prepare("SELECT count(*) n FROM decisions WHERE kind = 'reparto'").get().n, 2, 'a las 36 h vuelve a repartir');
+      f.d.prepare("UPDATE projects SET propaganda_until = '2026-11-22'").run();
+      eq((await f.run({ now: () => '2026-11-23 01:00' })).paused, 1, 'pasada la fecha máxima pausa aunque no pasaron 36 h');
+    }],
     ['Pauta real', 'Review Focus 3: TikTok rechaza el anuncio, queda bloqueada, el siguiente ciclo reparte entre Meta y YouTube, una alerta y no más intentos', async () => {
       const f = adsFixture();
       f.post(1, 1, 'M1'); f.post(2, 2, 'YOK'); f.post(3, 3, 'PUB', 'TVBAD');
@@ -817,7 +856,7 @@ function cases(video, sim) {
       eq(JSON.parse(f.d.prepare('SELECT ads_blocked FROM projects').get().ads_blocked).tiktok.post_id, 3, 'TikTok bloqueada en el proyecto');
       eq(f.d.prepare("SELECT count(*) n FROM alerts WHERE kind = 'red_bloqueada'").get().n, 1, 'una alerta');
       const antes = sim.log.filter((l) => l.startsWith('ttads ')).length;
-      const r2 = await f.run({ now: () => '2026-11-21 16:00' });
+      const r2 = await f.run({ now: () => '2026-11-21 16:00', changeEveryHours: 0 });
       const rep = JSON.parse(f.d.prepare("SELECT data FROM decisions WHERE kind = 'reparto' ORDER BY id DESC LIMIT 1").get().data).split;
       eq(rep.tiktok, 0, 'TikTok no recibe plata'); eq(rep.meta + rep.youtube, 100, 'se reparte entre Meta y YouTube');
       eq(sim.log.filter((l) => l.startsWith('ttads ')).length, antes, 'ni un llamado más a TikTok');
@@ -825,7 +864,7 @@ function cases(video, sim) {
       eq(f.d.prepare("SELECT count(*) n FROM promotions WHERE network = 'tiktok'").get().n, 0, 'sin promociones de TikTok');
       // Gero la reactiva: vuelve a intentarse
       f.d.prepare("UPDATE projects SET ads_blocked = ''").run(); f.d.prepare("DELETE FROM decisions WHERE kind = 'rechazo'").run();
-      await f.run({ now: () => '2026-11-21 22:00' });
+      await f.run({ now: () => '2026-11-21 22:00', changeEveryHours: 0 });
       eq(JSON.parse(f.d.prepare("SELECT data FROM decisions WHERE kind = 'reparto' ORDER BY id DESC LIMIT 1").get().data).split.tiktok > 0, true, 'reactivada, vuelve a recibir parte del reparto');
     }],
     ['Pauta real', 'Google: si el padrón se carga después de la primera promoción, el siguiente ensureCampaign arma la lista', async () => {

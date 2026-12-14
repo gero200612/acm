@@ -1,4 +1,5 @@
-// Ciclo de marketing (cada 6 h): decide qué promocionar, mueve la plata entre reels y redes, corta lo que no rinde y anota cada decisión.
+// Ciclo de marketing: corre cada 6 h para los frenos (fecha máxima, plata agotada, redes apagadas o rechazos), pero los cambios de pauta
+// (cortar, repartir, lanzar, subir o bajar) se hacen recién cada CHANGE_EVERY_HOURS, para que haya tiempo de ver cómo rinde cada anuncio.
 // Los límites de plata los pone el código (budget.js: guardSpend); acá nada gasta sin pasar por ahí.
 import { score, weightsOf } from './metrics.js';
 import { addAlert } from './alerts.js';
@@ -10,6 +11,7 @@ export const MIN_DAILY_USD = 1;        // menos que esto no vale la pena lanzarl
 export const MAX_ACTIVE_PER_NETWORK = 2;
 export const UNTARGETED_REACH_WEIGHT = 0.5; // sin alcance dentro del público: el alcance total cuenta a la mitad
 export const CUT_MARGIN = 0.85;       // se corta solo si rinde menos del 85 % del promedio (evita idas y vueltas)
+export const CHANGE_EVERY_HOURS = 36;  // Gero 14/12: un cambio de pauta cada día y medio, para tener tiempo de analizar
 export const ORPHAN_MINUTES = 10;     // una fila 'pendiente' más vieja que esto quedó de un lanzamiento cortado a la mitad
 
 export function initMarketing(db) {
@@ -48,11 +50,11 @@ export async function marketingCycle(projectId, deps = {}) {
   const nowStr = (deps.now ? deps.now() : localStamp()).slice(0, 16);
   if (running.has(projectId)) return { skipped: 'ya hay un ciclo corriendo' };
   running.add(projectId);
-  try { return await cycle(deps.db, projectId, deps.adapters || {}, nowStr, nowStr.slice(0, 10)); }
+  try { return await cycle(deps.db, projectId, deps.adapters || {}, nowStr, nowStr.slice(0, 10), deps.changeEveryHours ?? CHANGE_EVERY_HOURS); }
   finally { running.delete(projectId); }
 }
 
-async function cycle(db, projectId, adapters, nowStr, today) {
+async function cycle(db, projectId, adapters, nowStr, today, every = CHANGE_EVERY_HOURS) {
   const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
   if (!p) return { skipped: 'no existe el proyecto' };
   const pa = db.prepare('SELECT * FROM pauta WHERE project_id = ?').get(projectId) || {};
@@ -173,6 +175,10 @@ async function cycle(db, projectId, adapters, nowStr, today) {
   for (const pr of promos()) if (!enabled[pr.network]) if (await pausePromo(pr, 'pausa', blocked[pr.network] ? `La red ${pr.network} está bloqueada en el proyecto.` : `La red ${pr.network} está apagada en el proyecto.`, 'pausada')) out.paused++;
   if (!to) return { ...out, skipped: 'sin fecha de fin de la pauta' };
 
+  // los cambios esperan un día y medio desde el último reparto (la decisión 'reparto' se anota cada vez que se cambia la pauta)
+  const lastChange = db.prepare("SELECT at FROM decisions WHERE project_id = ? AND kind = 'reparto' ORDER BY id DESC LIMIT 1").get(projectId)?.at;
+  if (every > 0 && lastChange && hoursBetween(String(lastChange).slice(0, 16), nowStr) < every) return { ...out, skipped: 'esperando para analizar' };
+
   // 4) corte: con gasto o tiempo suficientes, se corta lo que rinde bajo el promedio o viene cayendo en 3 lecturas
   const metricsOf = (postId, pr) => {
     const organic = db.prepare("SELECT * FROM post_metrics WHERE post_id = ? AND views IS NOT NULL AND note != 'pauta' ORDER BY id DESC LIMIT 1").get(postId) || {};
@@ -218,7 +224,7 @@ async function cycle(db, projectId, adapters, nowStr, today) {
   const rejected = new Set(db.prepare("SELECT target FROM decisions WHERE project_id = ? AND kind = 'rechazo'").all(projectId).map((r) => r.target));
   // lo publicado en una cuenta de prueba aislada nunca se promociona (las bases viejas y las de prueba pueden no tener la columna)
   const conAislada = db.prepare('PRAGMA table_info(accounts)').all().some((c) => c.name === 'aislada');
-  const cands = db.prepare(`SELECT po.id, po.external_id, po.network_video_id, po.published_at, a.network FROM posts po JOIN accounts a ON a.id = po.account_id
+  const cands = db.prepare(`SELECT po.id, po.external_id, po.network_video_id, po.published_at, a.network, a.id AS account_id FROM posts po JOIN accounts a ON a.id = po.account_id
     WHERE po.project_id = ? AND po.status = 'publicado' AND po.external_id != '' ${conAislada ? 'AND a.aislada = 0' : ''} ORDER BY po.id`).all(projectId)
     .map((c) => ({ ...c, net: adNetworkOf(c.network) }))
     // TikTok necesita el ID del video (el external_id es el publish_id): sin él no ocupa lugar y se sigue con el próximo
@@ -270,7 +276,7 @@ async function cycle(db, projectId, adapters, nowStr, today) {
       rowId = Number(db.prepare("INSERT INTO promotions (project_id, post_id, network, ad_id, daily_usd, status, started_at, updated_at, spend_day, spend_day_start) VALUES (?, ?, ?, '', ?, 'pendiente', ?, ?, ?, 0)")
         .run(projectId, c.id, c.net, g.usd, nowStr, nowStr, today).lastInsertRowid);
       if (!ensured.has(c.net)) { await adapters[c.net].ensureCampaign(p); ensured.add(c.net); }
-      adId = String((await adapters[c.net].promote({ id: c.id, external_id: c.external_id, network: c.network, row: rowId }, g.usd)).adId);
+      adId = String((await adapters[c.net].promote({ id: c.id, external_id: c.external_id, network: c.network, account_id: c.account_id, row: rowId }, g.usd)).adId);
       db.prepare("UPDATE promotions SET ad_id = ?, status = 'activa' WHERE id = ?").run(adId, rowId);
       decide('promover', String(adId), { post_id: c.id, network: c.net, daily_usd: g.usd, score: c.s },
         `Se promociona el post ${c.id} en ${c.net} con USD ${g.usd} por día: tiene el mejor puntaje (${c.s}) entre los de más de ${MIN_ORGANIC_HOURS} h orgánicas${g.clamped ? ` (${g.reason})` : ''}.`);

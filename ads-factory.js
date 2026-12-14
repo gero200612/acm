@@ -45,7 +45,12 @@ export function buildAdapters(db, vault, projectId, today = () => new Date().toI
       const pa = db.prepare('SELECT end_date FROM pauta WHERE project_id = ?').get(projectId) || {};
       return [pa.end_date, project().propaganda_until].filter(Boolean).map((d) => d.slice(0, 10)).sort()[0] || '';
     },
-    accountCreds: (network) => { const a = db.prepare("SELECT creds FROM accounts WHERE project_id = ? AND network = ? AND status = 'conectada' ORDER BY id LIMIT 1").get(projectId, network); return a ? vault.open(a.creds) : null; },
+    // la cuenta que publicó el post (el anuncio sale desde esa página o ese IG); sin cuenta, la primera conectada de la red (lo viejo)
+    accountCreds: (network, accountId) => {
+      const a = (accountId && db.prepare("SELECT creds FROM accounts WHERE id = ? AND project_id = ? AND network = ? AND status = 'conectada'").get(accountId, projectId, network))
+        || (!accountId && db.prepare("SELECT creds FROM accounts WHERE project_id = ? AND network = ? AND status = 'conectada' ORDER BY id LIMIT 1").get(projectId, network));
+      return a ? vault.open(a.creds) : null;
+    },
     // solo el ID real del video (network_video_id); el external_id de TikTok es el publish_id y no sirve
     videoId: (postId) => db.prepare('SELECT network_video_id FROM posts WHERE id = ?').get(postId)?.network_video_id || '',
     padron: () => db.prepare('SELECT em, ph FROM padron WHERE project_id = ?').all(projectId),

@@ -328,7 +328,7 @@ export function recorridoCases(sb) {
       eq(m.j?.ads_networks, { meta: true, youtube: false, tiktok: false }, 'interruptores a mano');
       eq((await api('GET', `/api/projects/${c.p}`)).j.kind, 'club', 'los proyectos existentes quedan como club');
     }],
-    [G('circuito'), 'Dos versiones del mismo recorte en dos cuentas de Instagram: a +1 h 400, a +3 h 200', async () => {
+    [G('circuito'), 'Dos versiones del mismo recorte en dos cuentas de Instagram: a +23 h 59 400, a +1 día 200', async () => {
       const mk = async (n) => (await api('POST', `/api/projects/${c.pol}/accounts`, { network: 'instagram' })).j.id;
       const [a1, a2] = [await mk(), await mk()];
       const up = await api('POST', `/api/projects/${c.pol}/reels`, form({ files: [[new Blob([fakeMp4(1080, 1920, 8)], { type: 'video/mp4' }), 'v1.mp4'], [new Blob([fakeMp4(1080, 1920, 9)], { type: 'video/mp4' }), 'v2.mp4']] }), true);
@@ -341,9 +341,9 @@ export function recorridoCases(sb) {
       for (const id of [r1, r2]) eq((await api('PUT', `/api/reels/${id}`, { review: 'aprobado' })).j?.review, 'aprobado', 'aprobado');
       eq((await P(r1, a1, '2030-01-10 07:00')).status, 400, 'fuera de horario');
       eq((await P(r1, a1, '2030-01-10 10:00')).status, 200, 'la primera');
-      const uno = await P(r2, a2, '2030-01-10 11:00');
-      yes(uno.status === 400 && /3 horas/.test(uno.j?.error), `a +1 h: ${uno.status} ${uno.j?.error}`);
-      eq((await P(r2, a2, '2030-01-10 13:00')).status, 200, 'a +3 h');
+      const uno = await P(r2, a2, '2030-01-11 09:59');
+      yes(uno.status === 400 && /1 día/.test(uno.j?.error), `a +23 h 59: ${uno.status} ${uno.j?.error}`);
+      eq((await P(r2, a2, '2030-01-11 10:00')).status, 200, 'a +1 día');
       c.clipAcc = [a1, a2];
     }],
     [G('circuito'), 'Un reel con recorte no puede cambiar ni quitar su clip_id', async () => {
@@ -1137,7 +1137,11 @@ export function recorridoCases(sb) {
       eq((await api('GET', `/api/projects/${c.sh}/ics`)).j.path, '', 'GET solo lee');
       const acc = (await api('POST', `/api/projects/${c.sh}/accounts`, { network: 'instagram' })).j.id;
       const day = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
-      eq((await api('POST', `/api/projects/${c.sh}/posts`, [{ reel_id: c.shReels[0], account_id: acc, scheduled_at: `${day} 12:00` }, { reel_id: c.shReels[1], account_id: acc, scheduled_at: `${day} 16:00` }])).status, 200, 'dos programadas');
+      // otro recorte: dos versiones del mismo recorte no pueden salir el mismo día
+      const otro = (await api('POST', `/api/projects/${c.sh}/reels`, form({ files: [[new Blob([fakeMp4(1080, 1920, 12)], { type: 'video/mp4' }), 'ics.mp4']] }), true)).j[0].id;
+      await api('PUT', `/api/reels/${otro}`, { clip_id: 'clip-ics', moment: { inicio_s: 1, fin_s: 20, tema: 'Otro' } });
+      await api('PUT', `/api/reels/${otro}`, { review: 'aprobado' });
+      eq((await api('POST', `/api/projects/${c.sh}/posts`, [{ reel_id: c.shReels[0], account_id: acc, scheduled_at: `${day} 12:00` }, { reel_id: otro, account_id: acc, scheduled_at: `${day} 16:00` }])).status, 200, 'dos programadas');
       const path_ = (await api('POST', `/api/projects/${c.sh}/ics`, {})).j.path;
       const feed = await als.exit(async () => (await fetch(sb.box.base + path_)).text());
       eq([feed.startsWith('BEGIN:VCALENDAR'), (feed.match(/BEGIN:VEVENT/g) || []).length, feed.includes('\r\n')], [true, 2, true], 'feed con las dos');

@@ -19,7 +19,7 @@ export const adNetworkOf = (accountNetwork) => ({ instagram: 'meta', facebook: '
 // Contexto que recibe cada adaptador (lo arma ads-factory.js; el banco arma uno de mentira):
 //   creds: credenciales de pauta del proyecto (nunca se muestran)     project(): fila fresca del proyecto
 //   state: { get(red) -> objeto, set(red, objeto) }                    endDate(): 'YYYY-MM-DD' (el menor entre fin de pauta y propaganda_until)
-//   today(): 'YYYY-MM-DD'     accountCreds(redDeLaCuenta) -> credenciales de la cuenta conectada     videoId(postId) -> ID del video en la red
+//   today(): 'YYYY-MM-DD'     accountCreds(redDeLaCuenta, accountId?) -> credenciales de esa cuenta (o la primera conectada de la red)     videoId(postId) -> ID del video en la red
 //   padron(): [{ em, ph }] (huellas SHA-256)
 // Corte del lado de la red: el fin (end_time / schedule_end_time / end_date) y el presupuesto diario viajan SIEMPRE con el anuncio,
 // así el gasto se detiene aunque un ciclo de 6 h llegue tarde.
