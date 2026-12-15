@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { narrar, buscarNoticias, revisarGuion, proyectoIsi } from './narrador.js';
+import { narrar, buscarNoticias, revisarGuion, proyectoIsi, alternarIsi } from './narrador.js';
 import { revisarEscenas } from './isi/escenas.js';
 import { primerasPalabras } from './isi/voz.js';
 import { tiemposDeEscenas, grupos, envolvente } from './isi/kit.js';
@@ -77,8 +77,10 @@ test('un guion que no cumple se corrige; un render que falla vuelve a la IA con 
 
 test('revisarGuion: escenas, largo, alternancia de Isi y fuentes', () => {
   assert.deepEqual(revisarGuion(GUION), []);
-  const tres = { ...GUION, escenas: GUION.escenas.map((e) => ({ ...e, isi: 'chica' })) };
-  assert.ok(revisarGuion(tres).some((x) => /tres escenas seguidas/.test(x)));
+  const tres = GUION.escenas.map((e) => ({ ...e, isi: 'chica' }));
+  assert.deepEqual(revisarGuion({ ...GUION, escenas: tres }), []);
+  alternarIsi(tres);
+  assert.ok(tres.every((e, i) => i < 2 || !(e.isi === tres[i - 1].isi && e.isi === tres[i - 2].isi)));
   assert.ok(revisarGuion({ ...GUION, fuentes: [] }).some((x) => /fuentes/.test(x)));
 });
 

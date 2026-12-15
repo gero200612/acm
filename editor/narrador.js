@@ -159,7 +159,7 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
     g = await claude.estructurado({ modelo: MODELOS.analista, maxTokens: 8000, herramienta: HERRAMIENTA_GUION_ISI, system: SYSTEM_GUION,
       usuario: errores.length ? `${base}\n\nTu guion anterior:\n${JSON.stringify(g)}\n\nNo cumple esto; corregilo sin cambiar el tema:\n${errores.map((e) => `- ${e}`).join('\n')}` : base });
     errores = revisarGuion(g);
-    if (!errores.length) break;
+    if (!errores.length) { alternarIsi(g.escenas); break; }
     log(`[narrador] guion rechazado (${i + 1}): ${errores.join(' | ').slice(0, 400)}`);
   }
   if (errores.length) throw new Error(`El guion no cumple las reglas: ${errores.join('; ').slice(0, 600)}`);
@@ -236,6 +236,12 @@ Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía
 - Última: pregunta a los vecinos que invite a comentar, Isi grande.
 Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 380 a 620 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
 
+// Isi no queda del mismo tamaño tres escenas seguidas: el código cambia la del medio (no es contenido, no se le pide a la IA)
+export function alternarIsi(escenas) {
+  for (let i = 2; i < escenas.length; i++) if (escenas[i].isi === escenas[i - 1].isi && escenas[i].isi === escenas[i - 2].isi) escenas[i - 1].isi = escenas[i].isi === 'grande' ? 'chica' : 'grande';
+  return escenas;
+}
+
 export function revisarGuion(g) {
   const e = [], es = Array.isArray(g?.escenas) ? g.escenas : [];
   if (es.length < 6 || es.length > 10) e.push(`Tiene ${es.length} escenas: tienen que ser de 7 a 9.`);
@@ -246,7 +252,6 @@ export function revisarGuion(g) {
   });
   const total = es.reduce((a, x) => a + String(x.texto || '').length, 0);
   if (total < 330 || total > 700) e.push(`Entre todas las escenas dice ${total} caracteres: tienen que ser entre 380 y 620.`);
-  for (let i = 2; i < es.length; i++) if (es[i].isi === es[i - 1].isi && es[i].isi === es[i - 2].isi) { e.push(`Isi está «${es[i].isi}» en tres escenas seguidas (${es[i - 2].id}-${es[i].id}): alterná.`); break; }
   if (!Array.isArray(g?.fuentes) || !g.fuentes.length) e.push('Faltan las fuentes.');
   return e;
 }
