@@ -58,7 +58,7 @@ test('si el Estudio rechaza el guion, se corrige con los errores; si sigue mal, 
   const ok = fakes({ validos: [false, true] });
   await narrar({ projectId: 3, publico: 'p', ...ok, dir, publicUrl: 'https://e' });
   assert.match(ok.llamadas.claude.at(-1).usuario, /bloques\[0\]\.locucion: larga/);
-  const mal = fakes({ validos: [false, false, false] });
+  const mal = fakes({ validos: [false, false, false, false] });
   await assert.rejects(narrar({ projectId: 3, publico: 'p', ...mal, dir, publicUrl: 'https://e' }), /no pasó las reglas del Estudio/);
   assert.equal(mal.llamadas.narrado.length, 0);
 });
