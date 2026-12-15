@@ -12,9 +12,10 @@ import { crearBancoFondos, crearCacheBusquedas } from './fondos.js';
 import { llenarBancoMusica } from './musica.js';
 import net from 'node:net';
 import { crearCriterio } from './criterio.js';
+import { narrar, buscarNoticias } from './narrador.js';
 
 // Arma la app con sus piezas; las funciones de criterio (momentos, recetas, revisión) se inyectan desde acá.
-export function crearEditor({ token, db, estudio, acm, publicUrl, dir, dirFondos, hooks = {}, log } = {}) {
+export function crearEditor({ token, db, estudio, acm, publicUrl, dir, dirFondos, hooks = {}, log, narrar } = {}) {
   const runner = crearRunner({ db, estudio, acm, publicUrl, dir, log, ...hooks });
   const app = express();
   app.disable('x-powered-by');
@@ -43,6 +44,22 @@ export function crearEditor({ token, db, estudio, acm, publicUrl, dir, dirFondos
     if (!ok) return res.status(404).json({ error: 'No encuentro esa edición en el editor' });
     res.status(202).json({ ok: true });
   });
+  // narrador (Isi te cuenta): investiga, escribe y arma un video; corre de a uno, en segundo plano
+  const narrados = new Map(); let narrando = null;
+  app.post('/narrar', auth, (req, res) => {
+    const b = req.body || {};
+    if (!narrar) return res.status(503).json({ error: 'El narrador no está configurado en el editor' });
+    if (!(Number(b.project_id) > 0) || !String(b.publico || '').trim()) return res.status(400).json({ error: 'Faltan project_id o publico' });
+    if (narrando) return res.status(409).json({ error: 'Ya hay un video del narrador en curso', id: narrando });
+    const id = crypto.randomUUID();
+    narrando = id; narrados.set(id, { estado: 'en_curso', desde: new Date().toISOString() });
+    narrar({ projectId: Number(b.project_id), publico: String(b.publico) })
+      .then((r) => narrados.set(id, { estado: 'listo', ...r }))
+      .catch((e) => { console.error(`[narrador] falló: ${e.message}`); narrados.set(id, { estado: 'error', error: e.message }); })
+      .finally(() => { narrando = null; });
+    res.status(202).json({ id });
+  });
+  app.get('/narrar/:id', auth, (req, res) => { const t = narrados.get(req.params.id); return t ? res.json(t) : res.status(404).json({ error: 'No existe' }); });
   app.get('/trabajos/:id', auth, (req, res) => {
     const t = runner.trabajo(Number(req.params.id));
     if (!t) return res.status(404).json({ error: 'No existe' });
@@ -74,6 +91,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     estudio: crearEstudio({ url: process.env.ESTUDIO_URL, empresa: process.env.ESTUDIO_EMPRESA, clave: process.env.ESTUDIO_CLAVE }),
     acm: crearAcm({ url: process.env.ACM_URL, token: process.env.EDITOR_TOKEN }),
     // Tarea 6: momentos y recetas con Claude (sin ANTHROPIC_API_KEY el trabajo termina en «error» con el motivo). Tarea 7: revisar
+    narrar: ({ projectId, publico }) => narrar({ projectId, publico, acm: crearAcm({ url: process.env.ACM_URL, token: process.env.EDITOR_TOKEN }), estudio: crearEstudio({ url: process.env.ESTUDIO_URL, empresa: process.env.ESTUDIO_EMPRESA, clave: process.env.ESTUDIO_CLAVE }),
+      claude: crearClaude(), buscar: () => buscarNoticias({ url: process.env.SEARXNG_URL }), dir: path.join(data, 'entregas'), publicUrl, log: console.log }),
     hooks: crearCriterio({ banco, cache: crearCacheBusquedas({ db }), claude: crearClaude(), estudio: crearEstudio({ url: process.env.ESTUDIO_URL, empresa: process.env.ESTUDIO_EMPRESA, clave: process.env.ESTUDIO_CLAVE }) }), // incluye ajustar (rehacer a pedido)
   });
   const srv = app.listen(Number(process.env.PORT || 4000), () => console.log(`Editor en http://localhost:${srv.address().port}`));

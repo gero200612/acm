@@ -49,6 +49,16 @@ export function crearAcm({ url, token, reintentos = 3, esperaMs = 1000, fetchFn 
       } catch { return { aprendizajes: [], investigacion: [] }; }
     },
     async aprendizajes(projectId) { return (await this.contexto(projectId)).aprendizajes; },
+    // narrador: fichas de Investigación y temas ya contados; fichas nuevas; el video terminado
+    async narrador(projectId) {
+      const pid = Number(projectId);
+      if (!base || !(pid > 0)) throw new Error('Falta ACM_URL o el proyecto');
+      const r = await fetchFn(`${base}/api/editor/narrador/${pid}`, { headers: { authorization: `Bearer ${token || ''}` }, signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error(`ACM respondió ${r.status} al pedir la investigación del narrador`);
+      return r.json();
+    },
+    fichas: (projectId, items) => post(`/api/editor/narrador/${Number(projectId)}/fichas`, { items }),
+    narrado: (payload) => post('/api/editor/narrado', payload),
     estado: (reel_id, estado, detalle = '') => post('/api/editor/estado', { reel_id, estado, detalle }),
     // {crudo_id, clip_id, moment, recipe, caption, hashtags, file_url, cover_url, duration, review, expires_at?}
     edicion: (payload) => post('/api/editor/edicion', payload),

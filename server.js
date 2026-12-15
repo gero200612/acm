@@ -419,6 +419,70 @@ app.post('/api/editor/rehecho', requireEditor, (req, res) => {
   if (!b.ok) run("UPDATE reels SET redo = 'error', redo_detail = ? WHERE id = ?", String(b.detalle || 'El editor no pudo rehacerla').slice(0, 400), r.id);
   res.json({ ok: true });
 });
+// ---------- narrador (Isi te cuenta): el editor investiga, escribe el guion, pide el video al Estudio y lo deja para aprobar ----------
+// lo que el narrador necesita saber del proyecto: sus fichas de Investigación y los temas que ya contó (para no repetir)
+app.get('/api/editor/narrador/:pid', requireEditor, (req, res) => {
+  const p = get('SELECT id, name, territorio, role FROM projects WHERE id = ?', Number(req.params.pid));
+  if (!p) return res.status(404).json({ error: 'No existe el proyecto' });
+  const fichas = all("SELECT id, kind AS tipo, title AS titulo, text AS texto, source AS fuente, confidence AS confianza, date AS fecha FROM knowledge WHERE project_id = ? AND kind != 'publicacion' ORDER BY id DESC LIMIT 200", p.id);
+  const usados = all("SELECT title AS titulo, moment, created_at AS fecha FROM reels WHERE project_id = ? AND kind = 'listo' AND clip_id LIKE 'narrador-%' ORDER BY id DESC LIMIT 60", p.id)
+    .map((r) => ({ titulo: r.titulo, tema: parseJson(r.moment)?.tema || '', fuentes: parseJson(r.moment)?.fuentes || [], fecha: r.fecha }));
+  res.json({ proyecto: p, fichas, usados, publicos: publicosDe(p.id) });
+});
+// fichas nuevas que encontró el narrador al investigar (una fuente ya cargada no se repite)
+app.post('/api/editor/narrador/:pid/fichas', requireEditor, (req, res) => {
+  const pid = Number(req.params.pid);
+  if (!get('SELECT id FROM projects WHERE id = ?', pid)) return res.status(404).json({ error: 'No existe el proyecto' });
+  const ya = new Set(all('SELECT source FROM knowledge WHERE project_id = ?', pid).map((r) => String(r.source || '').trim()).filter(Boolean));
+  const items = (Array.isArray(req.body?.items) ? req.body.items : []).slice(0, 30).filter((it) => { const f = String(it?.fuente || '').trim(); return f && !ya.has(f); });
+  const added = items.length ? addItems(pid, items) : 0;
+  if (added) fillVectors();
+  res.json({ ok: true, added });
+});
+// el video narrado terminado: queda como versión «listo» pendiente de aprobación, sin crudo, con el público pedido
+app.post('/api/editor/narrado', requireEditor, async (req, res) => {
+  const b = req.body || {};
+  const pid = Number(b.project_id);
+  if (!get('SELECT id FROM projects WHERE id = ?', pid)) return res.status(404).json({ error: 'No existe el proyecto' });
+  const eid = /^[0-9a-f-]{8,64}$/i.test(String(b.edicion_id || '')) ? String(b.edicion_id) : null;
+  if (!eid) return res.status(400).json({ error: 'Falta el edicion_id' });
+  const ya = get('SELECT *, 0 AS posts FROM reels WHERE editor_edition_id = ? AND project_id = ?', eid, pid);
+  if (ya) return res.json(ya);
+  if (!deEditor(b.file_url)) return res.status(400).json({ error: 'El link del video (file_url) tiene que ser del editor' });
+  const id = crypto.randomUUID(), tmp = path.join(UPLOADS, `tmp-nar-${id}.mp4`);
+  let file = `${id}.mp4`, storage = 'local';
+  try {
+    await bajar(b.file_url, tmp, MAX_UPLOAD);
+    if (r2Ready()) {
+      file = `p${pid}-${id}.mp4`; storage = 'r2';
+      const size = fs.statSync(tmp).size;
+      const put = await fetch(await putUrl(file, 'video/mp4'), { method: 'PUT', headers: { 'content-type': 'video/mp4', 'content-length': String(size) }, body: fs.createReadStream(tmp), duplex: 'half' });
+      if (!put.ok) throw new Error(`R2 no aceptó el video: ${put.status}`);
+    } else fs.renameSync(tmp, path.join(UPLOADS, file));
+  } catch (e) {
+    console.error('editor/narrado:', e.message);
+    return res.status(502).json({ error: `No pudimos traer el video: ${e.message}` });
+  } finally { fs.rm(tmp, { force: true }, () => {}); }
+  const m = (storage === 'local' && probe(path.join(UPLOADS, file))) || {};
+  const size = storage === 'local' ? fs.statSync(path.join(UPLOADS, file)).size : 0;
+  const dur = Number(b.duration) > 0 ? Number(b.duration) : (m.duration ?? null);
+  const title = String(b.title || '').trim().slice(0, 200) || 'Isi te cuenta';
+  const publico = publicosDe(pid).some((x) => x.clave === String(b.publico || '')) ? String(b.publico) : '';
+  const moment = b.moment && typeof b.moment === 'object' ? JSON.stringify(b.moment).slice(0, 60000) : null;
+  const r = run("INSERT INTO reels (project_id, title, caption, hashtags, file, original_name, size, duration, width, height, kind, source_id, storage, clip_id, moment, review, editor_edition_id, status, publico) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'listo', NULL, ?, ?, ?, 'pendiente', ?, 'borrador', ?)",
+    pid, title, String(b.caption || ''), tags(b.hashtags), file, `${title}.mp4`, size, dur, m.width ?? 1080, m.height ?? 1920, storage, `narrador-${eid.slice(0, 12)}`, moment, eid, publico);
+  encolarVista(r.lastInsertRowid);
+  res.json(get('SELECT *, 0 AS posts FROM reels WHERE id = ?', r.lastInsertRowid));
+});
+// pedirle al editor un video narrado ahora (botón «Generar ahora» y el calendario de lunes y jueves)
+async function pedirNarrado(pid, publico) {
+  const base = (process.env.EDITOR_URL || '').replace(/\/+$/, '');
+  if (!base) throw Object.assign(new Error('El editor no está conectado (falta EDITOR_URL)'), { status: 409 });
+  const r = await fetch(`${base}/narrar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.EDITOR_TOKEN || ''}` }, body: JSON.stringify({ project_id: pid, publico }), signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || `El editor respondió ${r.status}`), { status: 502 });
+  return j;
+}
 const comentariosDe = (reelId) => (commentsOf(db, [reelId])[reelId] || []).map((c) => ({ segundo: c.at_s, texto: c.text }));
 // el texto del rechazo cuando la persona solo dejó comentarios en la línea de tiempo
 const motivoDeComentarios = (reelId) => { const c = comentariosDe(reelId); return c.length ? `Ver comentarios: ${c.map((x) => `${Math.floor(x.segundo / 60)}:${String(Math.floor(x.segundo % 60)).padStart(2, '0')} ${x.texto}`).join(' · ')}`.slice(0, 2000) : ''; };
@@ -1763,6 +1827,14 @@ app.put('/api/projects/:id/pauta', (req, res) => {
 // ---------- Para aprobar: Gero revisa cada recorte (las 3 ediciones hermanas juntas) ----------
 const parseJson = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
 const REDO_TRABADO_MS = 30 * 60e3;
+// «Generar ahora»: el narrador investiga y arma un video para el público pedido (queda en Para aprobar en unos minutos)
+app.post('/api/projects/:id/narrador', async (req, res) => {
+  const p = get('SELECT id FROM projects WHERE id = ?', req.params.id);
+  if (!p) return res.status(404).json({ error: 'No existe el proyecto' });
+  const publico = String(req.body?.publico || '');
+  if (!publicosDe(p.id).some((x) => x.clave === publico)) return res.status(400).json({ error: 'Elegí un público del proyecto para el narrador' });
+  try { res.status(202).json(await pedirNarrado(p.id, publico)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
 app.get('/api/projects/:id/review', (req, res) => {
   const p = get('SELECT id, review_mode FROM projects WHERE id = ?', req.params.id);
   if (!p) return res.status(404).json({ error: 'No existe el proyecto' });

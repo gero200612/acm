@@ -65,6 +65,23 @@ export function crearEstudio({ url, empresa, clave, intervaloMs = 2000, esperaMa
     }
   }
   return {
+    // el catálogo de bloques (escenas) con sus esquemas, para que el guionista sepa qué puede usar
+    async bloques() { return pedir('GET', '/v1/bloques'); },
+    // ¿el guion cumple las reglas del Estudio? → { valido, errores: [{ruta, mensaje}] }
+    async validar(guion) { return pedir('POST', '/v1/validar', guion); },
+    // una pieza armada desde un guion (voz, escenas, narradora): espera hasta que esté y devuelve { archivos: [{nombre, url}], metadatos }
+    async pieza(guion, alAvanzar) {
+      const { id } = await pedir('POST', '/v1/trabajos', guion);
+      const t0 = Date.now();
+      for (;;) {
+        const s = await pedir('GET', `/v1/trabajos/${id}`);
+        if (alAvanzar) alAvanzar(s);
+        if (s.estado === 'listo') return { archivos: s.archivos || [], metadatos: s.metadatos || {} };
+        if (s.estado === 'fallo' || s.estado === 'error') throw new Error(s.error || 'El Estudio no pudo armar la pieza');
+        if (Date.now() - t0 > esperaMaxMs) throw new Error('El Estudio tardó demasiado');
+        await dormir(intervaloMs);
+      }
+    },
     async transcribir(urlVideo, alAvanzar) {
       return trabajo('/v1/transcribir', { url: urlVideo }, alAvanzar);
     },
