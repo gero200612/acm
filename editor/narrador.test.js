@@ -201,3 +201,11 @@ test('escribirEnTandas le pasa el modelo de respaldo a la IA', async () => {
   await escribirEnTandas({ ...arg, modelo: 'claude-opus-5-5' });
   assert.deepEqual(modelos, ['claude-sonnet-5-5', 'claude-opus-5-5']);
 });
+
+test('buscarWikipedia mira la última edición real, no «touched» (que se renueva solo)', async () => {
+  const { buscarWikipedia } = await import('./narrador.js');
+  const hace = (d) => new Date(Date.now() - d * 864e5).toISOString();
+  const pagina = (rev) => async () => ({ ok: true, json: async () => ({ query: { pages: { 1: { title: 'Caso X', fullurl: 'https://es.wikipedia.org/wiki/Caso_X', extract: 'texto largo', touched: hace(0), revisions: [{ timestamp: rev }] } } } }) });
+  assert.equal((await buscarWikipedia('Caso X', { fetchFn: pagina(hace(200)) }))?.titulo, 'Caso X');
+  assert.equal(await buscarWikipedia('Caso X', { fetchFn: pagina(hace(1)) }), null);
+});

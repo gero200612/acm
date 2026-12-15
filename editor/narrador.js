@@ -375,14 +375,15 @@ export function sinPolitica(g) {
 const UA_WIKI = 'ACM-narrador/1.0 (https://acm.ar)';
 export async function buscarWikipedia(tema, { fetchFn = fetch } = {}) {
   const u = new URL('https://es.wikipedia.org/w/api.php');
-  Object.entries({ action: 'query', format: 'json', generator: 'search', gsrsearch: tema, gsrlimit: '1', prop: 'extracts|info', explaintext: '1', exsectionformat: 'plain', inprop: 'url', redirects: '1' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  Object.entries({ action: 'query', format: 'json', generator: 'search', gsrsearch: tema, gsrlimit: '1', prop: 'extracts|info|revisions', rvprop: 'timestamp', explaintext: '1', exsectionformat: 'plain', inprop: 'url', redirects: '1' }).forEach(([k, v]) => u.searchParams.set(k, v));
   // el artículo no tiene que haber cambiado en los últimos 3 días (una edición vandálica reciente no se publica sola)
   const r = await fetchFn(u, { headers: { 'user-agent': UA_WIKI, accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
   if (!r.ok) return null;
   const pg = Object.values((await r.json())?.query?.pages || {})[0];
   if (!pg?.extract) return null;
   const texto = String(pg.extract).split(/\n(Véase también|Referencias|Enlaces externos|Bibliografía|Notas)\n/)[0].trim();
-  const tocado = Date.parse(pg.touched || '');
+  // la fecha de la última edición real (revisions), no «touched», que cambia solo cuando se renueva el caché de la página
+  const tocado = Date.parse(pg.revisions?.[0]?.timestamp || '');
   if (Number.isFinite(tocado) && Date.now() - tocado < 3 * 864e5) return null;
   return { titulo: pg.title, url: pg.fullurl || `https://es.wikipedia.org/wiki/${encodeURIComponent(pg.title)}`, texto, revision: pg.lastrevid };
 }
