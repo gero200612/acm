@@ -234,7 +234,7 @@ Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía
 - s2: «Soy Isi y te lo explico en un minuto» (o una variante corta), Isi grande.
 - s3 a s6: el tema contado paso a paso, un dato por escena, cada uno con un dibujo protagonista que se anima. Incluí el contraste «Con Posse… / Ahora…» SOLO si hay un dato real de los dos lados sobre EL MISMO tema; si no, contá bien un solo lado. Un solo tema por video: no mezcles temas que no tienen que ver. NO repitas datos ni fuentes de los videos anteriores (lista «Temas que Isi ya contó», con sus fuentes), ni siquiera como contraste: si para el contraste solo tenés un dato ya usado, no hagas contraste.
 - Penúltima: «Si querés entender San Isidro sin vueltas, seguime» (o variante), Isi grande.
-- Última: pregunta a los vecinos que invite a comentar, Isi grande.
+- Última: una pregunta corta en «vos» singular (nunca «ustedes», «les», «vecinos,» ni plural) y «Contame en los comentarios». Ej.: «¿Y vos qué obra pedirías con lo que pagás? Contame en los comentarios». Isi grande.
 Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 380 a 620 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
 
 // Isi no queda del mismo tamaño tres escenas seguidas: el código cambia la del medio (no es contenido, no se le pide a la IA)
@@ -251,6 +251,8 @@ export function revisarGuion(g) {
     const n = String(x.texto || '').length;
     if (n < 15 || n > 170) e.push(`${x.id}: el texto tiene ${n} caracteres (tiene que estar entre 15 y 170).`);
   });
+  const fin = String(es.at(-1)?.texto || '');
+  if (es.length && (!/contame en los comentarios/i.test(fin) || /\b(ustedes|les|vecinos|pagan|opinan|cuenten|comenten)\b/i.test(fin))) e.push(`El cierre (${es.at(-1).id}) tiene que ser una pregunta en «vos» singular y terminar con «Contame en los comentarios» (dice «${fin}»).`);
   const total = es.reduce((a, x) => a + String(x.texto || '').length, 0);
   if (total < 330 || total > 700) e.push(`Entre todas las escenas dice ${total} caracteres: tienen que ser entre 380 y 620.`);
   if (!Array.isArray(g?.fuentes) || !g.fuentes.length) e.push('Faltan las fuentes.');

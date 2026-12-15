@@ -139,3 +139,9 @@ test('los subtítulos no mezclan palabras de dos escenas', () => {
   assert.deepEqual(g[0], [0, 1]);
   assert.equal(g[1][0], 2);
 });
+
+test('el cierre va en «vos» singular con «Contame en los comentarios»', () => {
+  const malo = { ...GUION, escenas: GUION.escenas.map((e, i, a) => (i === a.length - 1 ? { ...e, texto: 'Vecinos, ¿qué obra les gustaría ver a cambio de lo que pagan? Contame abajo.' } : e)) };
+  assert.ok(revisarGuion(malo).some((x) => /cierre/.test(x)));
+  assert.ok(!revisarGuion(GUION).some((x) => /cierre/.test(x)));
+});
