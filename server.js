@@ -470,7 +470,9 @@ app.post('/api/editor/narrado', requireEditor, async (req, res) => {
   const publico = publicosDe(pid).some((x) => x.clave === String(b.publico || '')) ? String(b.publico) : '';
   const moment = b.moment && typeof b.moment === 'object' ? JSON.stringify(b.moment).slice(0, 60000) : null;
   // Gero, 15/12/2026: los videos de Isi salen directo, sin pasar por «Para aprobar» (el editor manda aprobado: true; ISI_PUBLICAR_DIRECTO=no lo apaga)
-  const review = b.aprobado === true ? 'aprobado' : 'pendiente';
+  // solo para el proyecto:público configurado del narrador (ACM_NARRADOR, ej. «3:isi_te_cuenta»); cualquier otro queda para aprobar
+  const directo = String(process.env.ACM_NARRADOR || '').split(',').map((x) => x.trim()).includes(`${pid}:${publico}`);
+  const review = b.aprobado === true && directo ? 'aprobado' : 'pendiente';
   const r = run("INSERT INTO reels (project_id, title, caption, hashtags, file, original_name, size, duration, width, height, kind, source_id, storage, clip_id, moment, review, editor_edition_id, status, publico) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'listo', NULL, ?, ?, ?, ?, ?, 'borrador', ?)",
     pid, title, String(b.caption || ''), tags(b.hashtags), file, `${title}.mp4`, size, dur, m.width ?? 1080, m.height ?? 1920, storage, `narrador-${eid.slice(0, 12)}`, moment, review, eid, publico);
   encolarVista(r.lastInsertRowid);
