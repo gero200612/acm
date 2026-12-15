@@ -515,6 +515,15 @@ async function tcAdd(box) {
 const tcTime = (e) => { const i = e.target.closest?.('article')?.querySelector('.tc-in'); if (i) i.placeholder = `Comentar en ${mmss(e.target.currentTime)}`; };
 for (const ev of ['timeupdate', 'seeked']) document.addEventListener(ev, tcTime, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('tc-in')) { e.preventDefault(); tcAdd(e.target.closest('.tc')); } });
+// video que falla (el link firmado de la nube venció con la pantalla abierta): pide uno nuevo una vez y sigue desde el mismo segundo
+document.addEventListener('error', (e) => {
+  const v = e.target;
+  if (!(v instanceof HTMLVideoElement) || !/\/media\//.test(v.getAttribute('src') || '') || v.dataset.reintento) return;
+  const t = v.currentTime || 0, src = v.getAttribute('src'), [base, frag] = src.split('#');
+  v.dataset.reintento = '1';
+  v.src = `${base.split('?')[0]}?r=${Date.now()}${frag ? `#${frag}` : ''}`;
+  v.addEventListener('loadedmetadata', () => { if (t > 0) v.currentTime = t; delete v.dataset.reintento; }, { once: true });
+}, true);
 // «Para aprobar»: cada recorte con su contexto; cada versión se decide sola (aprobar o rechazar) y nada se aprueba sin elegirlo.
 // Una versión rechazada lleva su comentario y, si el editor tilda la casilla, se rehace con esos cambios.
 const durTxt = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '');

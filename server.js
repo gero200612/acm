@@ -587,11 +587,12 @@ app.get('/api/reels/:id/descargar', async (req, res) => {
   if (!fs.existsSync(ruta)) return res.status(404).json({ error: 'El archivo no está en el servidor' });
   res.download(ruta, nombre);
 });
-// los videos en R2 se ven con un link firmado de una hora; los del disco, directo
+// los videos en R2 se ven con un link firmado de 6 horas; los del disco, directo. La redirección no se guarda en el navegador:
+// si la pantalla quedó abierta y el link venció, el video vuelve a pedir uno nuevo (ver app.js, «video que falla»)
 app.get('/media/:file', requireMedia, async (req, res, next) => {
   const r = get("SELECT file FROM reels WHERE (file = ? OR preview = ?) AND storage = 'r2'", req.params.file, req.params.file);
   if (!r) return next();
-  try { res.redirect(302, await getUrl(req.params.file)); } catch { res.status(502).json({ error: 'No pudimos abrir el video en el almacenamiento' }); }
+  try { res.set('Cache-Control', 'private, no-store'); res.redirect(302, await getUrl(req.params.file, 6 * 3600)); } catch { res.status(502).json({ error: 'No pudimos abrir el video en el almacenamiento' }); }
 });
 app.use('/media', requireMedia, express.static(UPLOADS, { maxAge: '7d', immutable: true }));
 
