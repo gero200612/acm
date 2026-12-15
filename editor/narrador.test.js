@@ -145,3 +145,14 @@ test('el cierre va en «vos» singular con «Contame en los comentarios»', () =
   assert.ok(revisarGuion(malo).some((x) => /cierre/.test(x)));
   assert.ok(!revisarGuion(GUION).some((x) => /cierre/.test(x)));
 });
+
+test('etapa de comunidad: sin política en el guion ni en las búsquedas', async () => {
+  const { sinPolitica, systemGuion, consultasIsi } = await import('./narrador.js');
+  assert.deepEqual(sinPolitica(GUION), []);
+  const politico = { ...GUION, caption: 'Con Posse esto andaba mejor' };
+  assert.match(sinPolitica(politico)[0], /Posse/);
+  assert.doesNotMatch(systemGuion('comunidad'), /Posse…|Con Posse/);
+  assert.match(systemGuion('comunidad'), /NADA de política/);
+  assert.match(systemGuion('politica'), /a favor de Gustavo Posse/);
+  assert.ok(!consultasIsi('comunidad').some((q) => /Lanús|Posse|Concejo/.test(q)));
+});

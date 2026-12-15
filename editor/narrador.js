@@ -18,8 +18,20 @@ export const ISI = {
 };
 // las escenas que le sirven a Isi (datos, preguntas, comparaciones); nada de fotos, celulares ni testimonios inventados
 export const BLOQUES_ISI = ['pregunta_gancho', 'entrada_con_dato', 'cifra_animada', 'comparacion', 'grafico_barras', 'beneficios', 'cierre_cta'];
+// Etapa de la cuenta (ISI_FASE): «comunidad» (por defecto: armar comunidad, sin política) o «politica» (a favor de Posse).
+// Gero, 15/12/2026: los primeros días solo comunidad; después se pasa a política cambiando ISI_FASE en editor.env.
+export const faseIsi = () => (process.env.ISI_FASE === 'politica' ? 'politica' : 'comunidad');
+export const CONSULTAS_COMUNIDAD = ['San Isidro agenda fin de semana', 'San Isidro historia curiosidades', 'San Isidro cultura teatro música', 'Martínez Beccar Boulogne Villa Adelina vecinos', 'San Isidro gastronomía feria', 'San Isidro río costa catedral hipódromo'];
 export const CONSULTAS = ['San Isidro municipio Lanús', 'San Isidro Concejo Deliberante', 'San Isidro vecinos reclamo', 'Gustavo Posse San Isidro', 'San Isidro Boulogne Beccar Martínez noticias'];
 
+export const LINEA_COMUNIDAD = `Isi es el narrador animado (varón) de «Isi te cuenta», una cuenta de San Isidro que en esta etapa arma COMUNIDAD: cuenta cosas lindas, útiles o curiosas del distrito para que los vecinos la sigan y la compartan.
+Reglas que no se rompen:
+- NADA de política: no se nombra a Gustavo Posse, a Ramón Lanús, a ningún partido, concejal, funcionario ni elección; no se critica ni se elogia ninguna gestión ni al municipio. Si un tema es político o polémico, no va.
+- Temas: historia y curiosidades de San Isidro, lugares (la Catedral, el río, la costa, el Hipódromo, barrios), cultura y agenda de eventos, gastronomía y comercios de la zona, datos útiles para vecinos (servicios, trámites, horarios), gente del barrio.
+- Solo hechos verdaderos que estén en las fichas, cada uno con su fuente. Nada inventado ni exagerado: ni cifras, ni fechas, ni citas.
+- Tono: cercano, rioplatense, simple, positivo, como un vecino que te cuenta algo en un minuto. Voseo.`;
+export const lineaEditorial = (fase = faseIsi()) => (fase === 'politica' ? LINEA_EDITORIAL : LINEA_COMUNIDAD);
+export const consultasIsi = (fase = faseIsi()) => (fase === 'politica' ? CONSULTAS : CONSULTAS_COMUNIDAD);
 export const LINEA_EDITORIAL = `Isi es el narrador animado (varón) de «Isi te cuenta», una cuenta con opinión a favor de Gustavo Posse (intendente de San Isidro de 1999 a 2023) y crítica de la gestión actual de Ramón Lanús (desde diciembre de 2023). Cada video contrasta lo que hizo Posse con lo que pasa ahora («Posse hizo esto; con esta gestión pasa esto»).
 Reglas que no se rompen:
 - Solo hechos verdaderos que estén en las fichas, cada uno con su fuente. Nada inventado ni exagerado: ni cifras, ni fechas, ni citas.
@@ -32,7 +44,7 @@ const sinHtml = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, 
 const dominioDe = (u) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 // noticias de la zona (SearXNG, categoría noticias, último mes) sin repetir link
-export async function buscarNoticias({ url, fetchFn = fetch, consultas = CONSULTAS, limite = 40 } = {}) {
+export async function buscarNoticias({ url, fetchFn = fetch, consultas = consultasIsi(), limite = 40 } = {}) {
   if (!url) return [];
   const vistas = new Set(), out = [];
   for (const q of consultas) {
@@ -132,7 +144,8 @@ export async function narrar(o) {
   return { ...r, segundos: Math.round((Date.now() - t0) / 1000), etapas, costo_usd: costo.total_usd };
 }
 
-async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetizar, render, buscar = async () => [], dir, publicUrl, log = () => {}, intentos = 3, etapa = () => {} }) {
+async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetizar, render, buscar = async () => [], dir, publicUrl, log = () => {}, intentos = 3, etapa = () => {}, fase = faseIsi() }) {
+  log(`[narrador] etapa: ${fase}`);
   const ctx = await acm.narrador(projectId);
   const conocidas = new Set(ctx.fichas.map((f) => String(f.fuente || '').trim()));
   // 1) investigar: noticias nuevas (las que ya están cargadas no se vuelven a leer)
@@ -142,7 +155,7 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   if (noticias.length) {
     const r = await claude.estructurado({
       modelo: MODELOS.textos, maxTokens: 6000, herramienta: HERRAMIENTA_FICHAS,
-      system: `${LINEA_EDITORIAL}\n\nTu tarea ahora: leer noticias y quedarte SOLO con las que sirven para un video de Isi sobre San Isidro (gestión municipal, obras, servicios, transporte, urbanismo, Concejo, reclamos de vecinos, lo hecho por Posse). Descartá lo que no es de San Isidro, lo repetido y lo que no tenga hechos concretos. Cada ficha resume hechos de la noticia sin agregar nada.`,
+      system: `${lineaEditorial(fase)}\n\nTu tarea ahora: leer noticias y quedarte SOLO con las que sirven para un video de Isi sobre San Isidro según la etapa de arriba. Descartá lo que no es de San Isidro, lo repetido y lo que no tenga hechos concretos. Cada ficha resume hechos de la noticia sin agregar nada.`,
       usuario: noticias.map((n) => `- ${n.titulo} | ${n.medio} | ${n.fecha} | ${n.url}\n  ${n.resumen}`).join('\n'),
     });
     nuevas = (r?.fichas || []).filter((f) => noticias.some((n) => n.url === f.fuente));
@@ -153,12 +166,13 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   const fichas = [...nuevas, ...ctx.fichas];
   // 2) guion: el mejor tema todavía no contado, en escenas (lo que dice Isi, dónde está y qué se ve)
   const usados = ctx.usados.map((u) => `- ${u.tema || u.titulo} (${String(u.fecha || '').slice(0, 10)}); fuentes: ${(u.fuentes || []).join(' · ') || 's/d'}`).join('\n') || '(ninguno todavía)';
-  const base = `Fichas de investigación (las más nuevas primero):\n${fichas.slice(0, 80).map(resumenFicha).join('\n')}\n\nTemas que Isi ya contó (no repetir):\n${usados}`;
+  const fichasEtapa = fase === 'comunidad' ? fichas.filter((f) => !POLITICA.test(`${f.titulo} ${f.texto}`)) : fichas;
+  const base = `Fichas de investigación (las más nuevas primero):\n${fichasEtapa.slice(0, 80).map(resumenFicha).join('\n')}\n\nTemas que Isi ya contó (no repetir):\n${usados}`;
   let g, errores = [];
   for (let i = 0; i < intentos; i++) {
-    g = await claude.estructurado({ modelo: MODELOS.analista, maxTokens: 8000, herramienta: HERRAMIENTA_GUION_ISI, system: SYSTEM_GUION,
+    g = await claude.estructurado({ modelo: MODELOS.analista, maxTokens: 8000, herramienta: HERRAMIENTA_GUION_ISI, system: systemGuion(fase),
       usuario: errores.length ? `${base}\n\nTu guion anterior:\n${JSON.stringify(g)}\n\nNo cumple esto; corregilo sin cambiar el tema:\n${errores.map((e) => `- ${e}`).join('\n')}` : base });
-    errores = revisarGuion(g);
+    errores = [...revisarGuion(g), ...(fase === 'comunidad' ? sinPolitica(g) : [])];
     if (!errores.length) { alternarIsi(g.escenas); break; }
     log(`[narrador] guion rechazado (${i + 1}): ${errores.join(' | ').slice(0, 400)}`);
   }
@@ -227,7 +241,7 @@ export const HERRAMIENTA_GUION_ISI = {
   },
 };
 
-export const SYSTEM_GUION = `${LINEA_EDITORIAL}
+const ESTRUCTURA = `
 
 Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía no contó y escribir un reel de 30 a 45 segundos, como una historia corta:
 - s1 (gancho, Isi todavía no aparece): una pregunta o un dato que pica, nombrando San Isidro. Ej.: «¿Por qué San Isidro se quedó sin la 707?».
@@ -236,6 +250,9 @@ Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía
 - Penúltima: «Si querés entender San Isidro sin vueltas, seguime» (o variante), Isi grande.
 - Última: una pregunta corta en «vos» singular (nunca «ustedes», «les», «vecinos,» ni plural) y «Contame en los comentarios». Ej.: «¿Y vos qué obra pedirías con lo que pagás? Contame en los comentarios». Isi grande.
 Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 380 a 620 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
+export const systemGuion = (fase = faseIsi()) => `${lineaEditorial(fase)}${fase === 'politica' ? ESTRUCTURA : ESTRUCTURA.replace(/Incluí el contraste[^\n]*?no mezcles temas que no tienen que ver\./, 'Un solo tema por video: no mezcles temas que no tienen que ver.').replace('«¿Por qué San Isidro se quedó sin la 707?»', '«¿Sabías que la Catedral de San Isidro tiene más de cien años?»').replace('«¿Y vos qué obra pedirías con lo que pagás? Contame en los comentarios»', '«¿Y vos cuál es tu lugar favorito de San Isidro? Contame en los comentarios»')}`;
+export const SYSTEM_GUION = systemGuion('politica');
+
 
 // Isi no queda del mismo tamaño tres escenas seguidas: el código cambia la del medio (no es contenido, no se le pide a la IA)
 export function alternarIsi(escenas) {
@@ -298,4 +315,12 @@ export function crearRender({ url = process.env.ISI_RENDER_URL, token = process.
       return destino;
     },
   };
+}
+
+// en la etapa de comunidad, nada de política (nombres, partidos, cargos, gestión)
+export const POLITICA = /\b(posse|lan[uú]s|intendente|intendencia|concejal(es)?|concejo deliberante|frente renovador|fuerza patria|peronis\w*|kirchner\w*|libertad avanza|milei|kicillof|elecci[oó]n(es)?|campa[ñn]a|gesti[oó]n|oposici[oó]n|oficialismo|bloque)\b/i;
+export function sinPolitica(g) {
+  const textos = [g?.tema, g?.titulo, g?.caption, ...(g?.escenas || []).flatMap((e) => [e.texto, e.idea_visual])].join(' ');
+  const m = textos.match(POLITICA);
+  return m ? [`Esta etapa es de comunidad, sin política: sacá «${m[0]}» y elegí un tema que no sea político (historia, lugares, cultura, agenda, datos útiles del barrio).`] : [];
 }
