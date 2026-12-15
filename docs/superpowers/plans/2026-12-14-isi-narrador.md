@@ -30,5 +30,6 @@ Primero un video completo en producción para ver la calidad; después, el calen
 - [x] Gero mira el video; ajustes de calidad. — pidió nivel boceto y la voz de @telodigoconia
 - [x] Voz: comparación por huella de voz (sherpa-onnx) contra 151 voces de Azure; Gero eligió it-IT-GiuseppeMultilingualNeural hablando es-AR (15/12).
 - [x] Nivel boceto: la IA (Opus) escribe las escenas HTML+GSAP de cada tema con los ejemplos del boceto; kit fijo (Isi alterna grande/chica con boca, parpadeo y gestos; subtítulos karaoke; cortes); voz con tiempos por palabra (SDK de Azure); servicio isi-render (HyperFrames 0.10.44) en el servidor.
-- [ ] Video nuevo en producción con el sistema nivel boceto y la voz Giuseppe; Gero lo mira.
+- [x] Video nuevo en producción con el sistema nivel boceto y la voz Giuseppe; Gero lo mira (reel 69, 707: 625 s, USD 1,25). — Gero pidió Isi varón: dibujo y fotos de perfil cambiados, 68 y 69 rechazados
+- [x] Video con Isi varón (reel 70, tasas 2027: 681 s, USD 1,39), queda en Para aprobar. Arreglos después: no repetir datos/fuentes, números solo de la lista del guion, subtítulos por escena, cierre en «vos» singular.
 - [ ] Activar el calendario lunes y jueves.
