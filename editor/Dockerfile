@@ -4,6 +4,7 @@ ENV NODE_ENV=production EDITOR_DATA=/data PORT=4000
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY *.js ./
+COPY isi ./isi
 RUN mkdir -p /data /musica && chown node:node /data /musica
 USER node
 EXPOSE 4000
