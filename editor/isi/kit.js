@@ -259,3 +259,52 @@ ${js}
 </template>
 `;
 }
+
+// Portada (la miniatura de IG, FB y YouTube): fondo azul, «ISI TE CUENTA», el título grande e Isi abajo. Un cuadro quieto
+// de 1 s que isi-render arma como video y del que saca el JPG. Sin ella las redes toman el primer cuadro: fondo azul vacío.
+const escapar = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export function tamTitulo(titulo) {
+  const n = String(titulo).length, larga = Math.max(...String(titulo).split(/\s+/).map((p) => p.length));
+  const base = n <= 18 ? 175 : n <= 30 ? 150 : n <= 46 ? 128 : n <= 64 ? 108 : 92;
+  return Math.min(base, Math.floor(1000 / Math.max(1, larga * 0.62))); // la palabra más larga entra en una línea
+}
+export function portadaHtml(titulo) {
+  const t = escapar(String(titulo || '').replace(/^Isi\s*·\s*/i, '').trim().toUpperCase());
+  return `<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="assets/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: ${AZUL}; }
+      ${CSS_BASE}
+      #root { position: relative; width: 100%; height: 100%; }
+      #p-marca { position: absolute; top: 290px; left: 0; right: 0; text-align: center; }
+      #p-marca .chip { background: ${VERDE}; color: ${TINTA}; font-size: 58px; transform: rotate(-3deg); }
+      #p-titulo { position: absolute; left: 50px; right: 50px; top: 420px; height: 620px; display: flex; align-items: center; justify-content: center; text-align: center;
+        font-family: 'Bootzy', sans-serif; letter-spacing: 0.04em; line-height: 1.02; color: #fff; font-size: ${tamTitulo(t)}px;
+        -webkit-text-stroke: 4px ${TINTA}; paint-order: stroke fill; text-shadow: 8px 8px 0 ${TINTA}; }
+      #p-isi { position: absolute; left: 270px; top: 1060px; width: 540px; }
+      #p-isi svg { width: 540px; height: auto; }
+      #p-piso { position: absolute; left: 0; right: 0; top: 1690px; bottom: 0; background: ${VERDE}; border-top: 12px solid ${TINTA}; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="1080" data-height="1920">
+      <div class="bg-azul"></div>
+      <div id="p-piso"></div>
+      <div id="p-isi">${ISI_SVG.replace(/ id="isi-/g, ' id="p-isi-')}</div>
+      <div id="p-marca"><span class="chip">ISI TE CUENTA</span></div>
+      <div id="p-titulo">${t}</div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      tl.set('#p-titulo', { opacity: 1 }, 0);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
+`;
+}

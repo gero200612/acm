@@ -450,7 +450,7 @@ app.post('/api/editor/narrado', requireEditor, async (req, res) => {
   if (ya) return res.json(ya);
   if (!deEditor(b.file_url)) return res.status(400).json({ error: 'El link del video (file_url) tiene que ser del editor' });
   const id = crypto.randomUUID(), tmp = path.join(UPLOADS, `tmp-nar-${id}.mp4`);
-  let file = `${id}.mp4`, storage = 'local';
+  let file = `${id}.mp4`, storage = 'local', cover = '';
   try {
     await bajar(b.file_url, tmp, MAX_UPLOAD);
     if (r2Ready()) {
@@ -459,6 +459,10 @@ app.post('/api/editor/narrado', requireEditor, async (req, res) => {
       const put = await fetch(await putUrl(file, 'video/mp4'), { method: 'PUT', headers: { 'content-type': 'video/mp4', 'content-length': String(size) }, body: fs.createReadStream(tmp), duplex: 'half' });
       if (!put.ok) throw new Error(`R2 no aceptó el video: ${put.status}`);
     } else fs.renameSync(tmp, path.join(UPLOADS, file));
+    // la portada (título + Isi) es chica: va al disco del servidor; si no baja, el reel queda sin portada
+    if (b.cover_url && deEditor(b.cover_url)) {
+      try { cover = `${id}.jpg`; await bajar(b.cover_url, path.join(UPLOADS, cover), 10 * 1024 * 1024); } catch { fs.rm(path.join(UPLOADS, cover), { force: true }, () => {}); cover = ''; }
+    }
   } catch (e) {
     console.error('editor/narrado:', e.message);
     return res.status(502).json({ error: `No pudimos traer el video: ${e.message}` });
@@ -473,8 +477,8 @@ app.post('/api/editor/narrado', requireEditor, async (req, res) => {
   // solo para el proyecto:público configurado del narrador (ACM_NARRADOR, ej. «3:isi_te_cuenta»); cualquier otro queda para aprobar
   const directo = String(process.env.ACM_NARRADOR || '').split(',').map((x) => x.trim()).includes(`${pid}:${publico}`);
   const review = b.aprobado === true && directo ? 'aprobado' : 'pendiente';
-  const r = run("INSERT INTO reels (project_id, title, caption, hashtags, file, original_name, size, duration, width, height, kind, source_id, storage, clip_id, moment, review, editor_edition_id, status, publico) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'listo', NULL, ?, ?, ?, ?, ?, 'borrador', ?)",
-    pid, title, String(b.caption || ''), tags(b.hashtags), file, `${title}.mp4`, size, dur, m.width ?? 1080, m.height ?? 1920, storage, `narrador-${eid.slice(0, 12)}`, moment, review, eid, publico);
+  const r = run("INSERT INTO reels (project_id, title, caption, hashtags, file, original_name, size, duration, width, height, kind, source_id, storage, clip_id, moment, review, editor_edition_id, status, publico, cover) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'listo', NULL, ?, ?, ?, ?, ?, 'borrador', ?, ?)",
+    pid, title, String(b.caption || ''), tags(b.hashtags), file, `${title}.mp4`, size, dur, m.width ?? 1080, m.height ?? 1920, storage, `narrador-${eid.slice(0, 12)}`, moment, review, eid, publico, cover);
   encolarVista(r.lastInsertRowid);
   if (review === 'aprobado') replanificar(pid);
   res.json(get('SELECT *, 0 AS posts FROM reels WHERE id = ?', r.lastInsertRowid));
@@ -2053,6 +2057,19 @@ app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache')
 app.use(express.static(path.resolve('public'), { index: 'index.html', setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 app.get('/{*splat}', (req, res) => res.sendFile(path.resolve('public/index.html')));
 
+// la portada del reel para las redes: el archivo (FB y YouTube la suben) y un link público por un rato (Instagram la baja de ahí)
+async function portadaParaPublicar(cover) {
+  const f = cover && path.join(UPLOADS, path.basename(cover));
+  if (!f || !fs.existsSync(f)) return null;
+  let url = '';
+  if (r2Ready()) try {
+    const key = `portadas/${path.basename(cover)}`;
+    const put = await fetch(await putUrl(key, 'image/jpeg'), { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: fs.readFileSync(f) });
+    if (put.ok) url = await getUrl(key, 3 * 3600);
+  } catch (e) { console.error('portada a R2:', e.message); }
+  return { file: f, url };
+}
+
 // ---------- programador: publica lo que ya llegó a su hora, de a una ----------
 let busy = false;
 async function tick() {
@@ -2062,7 +2079,7 @@ async function tick() {
     const waiting = []; // de un recorte, fuera del horario: quedan 'programado' y salen cuando se abre la ventana
     for (;;) {
       const now = localNow();
-      const p = get(`SELECT p.*, r.clip_id, a.network, a.handle AS acc_handle, a.status AS acc_status, a.creds, a.id AS acc_id, r.file, r.storage, r.archived_at, r.expires_at AS reel_expires, r.title, r.caption, r.hashtags, pr.propaganda_until
+      const p = get(`SELECT p.*, r.clip_id, a.network, a.handle AS acc_handle, a.status AS acc_status, a.creds, a.id AS acc_id, r.file, r.storage, r.archived_at, r.expires_at AS reel_expires, r.title, r.caption, r.hashtags, r.cover AS reel_cover, pr.propaganda_until
         FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id JOIN projects pr ON pr.id = p.project_id
         WHERE p.status = 'programado' AND pr.demo = 0 AND p.scheduled_at <= ? ${waiting.length ? `AND p.id NOT IN (${waiting.join(',')})` : ''} ORDER BY p.scheduled_at LIMIT 1`, now);
       if (!p) break;
@@ -2089,6 +2106,7 @@ async function tick() {
       try {
         const r = await traced({ kind: 'publicacion', title: `${p.title} en ${({ instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube' })[p.network]}`, project_id: p.project_id, account_id: p.acc_id, post_id: p.id, network: p.network, secrets: Object.values(creds) },
           async () => { let opts = {}; try { opts = p.options ? JSON.parse(p.options) : {}; } catch {}
+            opts.portada = await portadaParaPublicar(p.reel_cover);
             const x = await publish(p.network, creds, file, postText(p), p.title, save, (m) => console.log(`[publicar ${p.id}] ${m}`), opts); return { ...x, summary: x.url || x.note || 'Publicado' }; });
         run("UPDATE posts SET status = 'publicado', external_id = ?, external_url = ?, note = ?, error = '', published_at = ? WHERE id = ?", String(r.id || ''), r.url || '', r.note || '', localNow(), p.id);
         console.log(`[publicar ${p.id}] publicado en ${p.network}`);

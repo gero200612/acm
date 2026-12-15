@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { MODELOS, usoDelTrabajo, resumirUso } from './claude.js';
-import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente } from './isi/kit.js';
+import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente, portadaHtml } from './isi/kit.js';
 import { escribirEscenas, revisarEscenas, htmlDeEscena, numerosInventados, MODELO_ESCENAS, MODELO_RESPALDO } from './isi/escenas.js';
 
 // las escenas se escriben de a 7 como máximo por pedido (un video largo en un solo pedido se corta por tope de tokens); se juntan al final
@@ -248,11 +248,18 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   if (!res) throw new Error(`No se pudo armar el video de Isi: ${problemas.join('; ').slice(0, 600)}`);
   const id = crypto.randomUUID();
   const archivo = await render.descargar(res.id, path.join(dir, `${id}.mp4`)); etapa('video');
+  // la portada (título + Isi): si falla, el video sale igual sin portada
+  let portada = '';
+  try {
+    const rp = await render.armar(proyectoPortada(g.titulo));
+    portada = await render.cuadro(rp.id, path.join(dir, `${id}.jpg`)); etapa('portada');
+  } catch (e) { log(`[narrador] portada falló (el video sale sin ella): ${String(e.message).slice(0, 300)}`); }
   // 5) a ACM, para aprobar
   const reel = await acm.narrado({
     project_id: projectId, edicion_id: id, publico, title: `Isi · ${g.titulo}`.slice(0, 200), caption: g.caption, hashtags: g.hashtags,
     aprobado: process.env.ISI_PUBLICAR_DIRECTO !== 'no', // sale directo sin «Para aprobar» (pedido de Gero, 15/12/2026)
-    file_url: `${String(publicUrl || '').replace(/\/+$/, '')}/entregas/${path.basename(archivo)}`, duration: tramos.at(-1).fin,
+    file_url: `${String(publicUrl || '').replace(/\/+$/, '')}/entregas/${path.basename(archivo)}`,
+    ...(portada ? { cover_url: `${String(publicUrl || '').replace(/\/+$/, '')}/entregas/${path.basename(portada)}` } : {}), duration: tramos.at(-1).fin,
     moment: { tema: g.tema, fuentes: g.fuentes, guion: g.escenas.map((e) => ({ id: e.id, isi: e.isi, texto: e.texto })), fichas_nuevas: nuevas.length },
   });
   log(`[narrador] listo: reel ${reel?.id}`);
@@ -341,6 +348,16 @@ export function proyectoIsi({ guion, escenas, tramos, palabras, wav, finVoz }) {
   return files;
 }
 
+// la portada como proyecto de HyperFrames de 1 s (isi-render saca el JPG del último cuadro)
+export function proyectoPortada(titulo) {
+  return {
+    'index.html': portadaHtml(titulo),
+    'hyperframes.json': JSON.stringify({ paths: { blocks: 'compositions', assets: 'assets' } }),
+    'assets/fonts/BootzyTM.ttf': fs.readFileSync(new URL('./isi/kit/fonts/BootzyTM.ttf', import.meta.url)),
+    'assets/gsap.min.js': fs.readFileSync(new URL('./node_modules/gsap/dist/gsap.min.js', import.meta.url)),
+  };
+}
+
 // cliente del servicio de render (isi-render): manda el proyecto y baja el video
 export function crearRender({ url = process.env.ISI_RENDER_URL, token = process.env.ISI_RENDER_TOKEN, fetchFn = fetch } = {}) {
   const base = String(url || '').replace(/\/+$/, '');
@@ -357,6 +374,13 @@ export function crearRender({ url = process.env.ISI_RENDER_URL, token = process.
     async descargar(id, destino) {
       const r = await fetchFn(`${base}/videos/${id}.mp4`, { headers: h, signal: AbortSignal.timeout(10 * 60e3) });
       if (!r.ok) throw new Error(`No pude bajar el video armado: ${r.status}`);
+      fs.writeFileSync(destino, Buffer.from(await r.arrayBuffer()));
+      return destino;
+    },
+    // el último cuadro del video armado, en JPG (para la portada)
+    async cuadro(id, destino) {
+      const r = await fetchFn(`${base}/videos/${id}.jpg`, { headers: h, signal: AbortSignal.timeout(120e3) });
+      if (!r.ok) throw new Error(`No pude sacar el cuadro: ${r.status}`);
       fs.writeFileSync(destino, Buffer.from(await r.arrayBuffer()));
       return destino;
     },

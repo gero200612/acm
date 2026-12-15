@@ -1,6 +1,7 @@
 // POST /render { files: { "ruta/relativa": "base64" } }  (Bearer ISI_RENDER_TOKEN)
 //   → arma el proyecto, corre `hyperframes check` (registro) y `hyperframes render`, devuelve { id, segundos, check }
 // GET  /videos/<id>.mp4  → el video (con el mismo token). Se borran solos a las 6 horas.
+// GET  /videos/<id>.jpg  → el último cuadro en JPG (portadas).
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -29,6 +30,16 @@ http.createServer(async (req, res) => {
       if (!fs.existsSync(f)) return json(res, 404, { error: 'No existe' });
       res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': fs.statSync(f).size });
       return fs.createReadStream(f).pipe(res);
+    }
+    // el último cuadro del video, en JPG (la portada de Isi se arma como video de 1 s)
+    const mj = req.url.match(/^\/videos\/([0-9a-f-]{36})\.jpg$/);
+    if (req.method === 'GET' && mj) {
+      const f = path.join(DIR, mj[1], 'out.mp4'), jpg = path.join(DIR, mj[1], 'cuadro.jpg');
+      if (!fs.existsSync(f)) return json(res, 404, { error: 'No existe' });
+      if (!fs.existsSync(jpg)) await new Promise((ok) => { const p = spawn('ffmpeg', ['-y', '-v', 'error', '-sseof', '-0.3', '-i', f, '-frames:v', '1', '-q:v', '2', jpg]); p.on('close', ok); p.on('error', ok); });
+      if (!fs.existsSync(jpg)) return json(res, 500, { error: 'ffmpeg no pudo sacar el cuadro' });
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': fs.statSync(jpg).size });
+      return fs.createReadStream(jpg).pipe(res);
     }
     if (req.method !== 'POST' || req.url !== '/render') return json(res, 404, { error: 'No existe' });
     if (ocupado) return json(res, 409, { error: 'Hay otro video armándose' });

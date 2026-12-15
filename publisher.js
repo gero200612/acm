@@ -18,11 +18,11 @@ async function call(who, url, opt = {}, timeout = 60000) {
 const form = (o) => new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')));
 
 // --- Instagram Reels (subida reanudable: el video va directo a Meta, sin link público) ---
-async function instagram(c, file, caption, log) {
+async function instagram(c, file, caption, log, _title, _save, opts = {}) {
   const igId = c.instagramBusinessId;
   if (!igId) throw new Error('Falta el ID de Instagram: probá la conexión de la cuenta.');
   const size = fs.statSync(file).size;
-  const { body: ct } = await call('Meta', `${bases().graph}/${igId}/media`, { method: 'POST', body: form({ media_type: 'REELS', upload_type: 'resumable', caption, share_to_feed: 'true', access_token: c.pageAccessToken }) });
+  const { body: ct } = await call('Meta', `${bases().graph}/${igId}/media`, { method: 'POST', body: form({ media_type: 'REELS', upload_type: 'resumable', caption, share_to_feed: 'true', cover_url: opts.portada?.url, access_token: c.pageAccessToken }) });
   log('contenedor creado');
   await call('Meta', ct.uri, { method: 'POST', headers: { Authorization: `OAuth ${c.pageAccessToken}`, offset: '0', file_size: String(size) }, body: fs.readFileSync(file) }, 600000);
   log('video subido');
@@ -39,18 +39,32 @@ async function instagram(c, file, caption, log) {
   return { id: pub.id, url };
 }
 
+// --- Portadas (miniaturas): si la red no la acepta, el video queda publicado igual con el cuadro que elija ella ---
+// Instagram la toma al crear el contenedor (cover_url, link público); después de publicado la API no la cambia.
+export async function portadaFacebook(c, videoId, jpg) {
+  const fd = new FormData();
+  fd.set('source', new Blob([fs.readFileSync(jpg)], { type: 'image/jpeg' }), 'portada.jpg');
+  fd.set('is_preferred', 'true'); fd.set('access_token', c.pageAccessToken);
+  await call('Meta', `${bases().graph}/${videoId}/thumbnails`, { method: 'POST', body: fd });
+}
+export async function portadaYoutube(c, videoId, jpg) {
+  const token = await getGoogleToken(c);
+  await call('YouTube', `${bases().ytUpload}/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' }, body: fs.readFileSync(jpg) });
+}
+
 // --- Facebook: Reels de la Página ---
-async function facebook(c, file, caption, log) {
+async function facebook(c, file, caption, log, _title, _save, opts = {}) {
   const size = fs.statSync(file).size;
   const { body: st } = await call('Meta', `${bases().graph}/${c.pageId}/video_reels`, { method: 'POST', body: form({ upload_phase: 'start', access_token: c.pageAccessToken }) });
   await call('Meta', st.upload_url || `${bases().rupload}/video-upload/v21.0/${st.video_id}`, { method: 'POST', headers: { Authorization: `OAuth ${c.pageAccessToken}`, offset: '0', file_size: String(size) }, body: fs.readFileSync(file) }, 600000);
   log('video subido');
   await call('Meta', `${bases().graph}/${c.pageId}/video_reels`, { method: 'POST', body: form({ upload_phase: 'finish', video_id: st.video_id, video_state: 'PUBLISHED', description: caption, access_token: c.pageAccessToken }) });
+  if (opts.portada?.file) await portadaFacebook(c, st.video_id, opts.portada.file).then(() => log('portada puesta'), (e) => log(`sin portada: ${e.message}`));
   return { id: st.video_id, url: `https://www.facebook.com/reel/${st.video_id}` };
 }
 
 // --- YouTube Shorts (vertical y de menos de 3 minutos: YouTube lo trata como Short) ---
-async function youtube(c, file, caption, log, title) {
+async function youtube(c, file, caption, log, title, _save, opts = {}) {
   const token = await getGoogleToken(c);
   const size = fs.statSync(file).size;
   const base = (title || caption || 'Short').replace(/\s+/g, ' ').trim();
@@ -63,6 +77,7 @@ async function youtube(c, file, caption, log, title) {
   if (!loc) throw new Error('YouTube no devolvió dónde subir el video.');
   const { body } = await call('YouTube', loc, { method: 'PUT', headers: { 'Content-Type': 'video/*', 'Content-Length': String(size) }, body: fs.readFileSync(file) }, 900000);
   log('video subido');
+  if (body.id && opts.portada?.file) await portadaYoutube(c, body.id, opts.portada.file).then(() => log('portada puesta'), (e) => log(`sin portada: ${e.message}`));
   return { id: body.id, url: body.id ? `https://youtube.com/shorts/${body.id}` : '' };
 }
 

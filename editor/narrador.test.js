@@ -43,8 +43,9 @@ function fakes({ guiones = [GUION], escenas = [ESCENAS], renderFalla = 0, notici
     return escenas[Math.min(ie++, escenas.length - 1)];
   } };
   const render = {
-    armar: async (files) => { ll.render++; ll.files = files; if (ll.render <= renderFalla) throw new Error('lint: s3 sin cerrar'); return { id: 'x' }; },
+    armar: async (files) => { if (!files['compositions/isi.html']) { ll.portada = files; return { id: 'p' }; } ll.render++; ll.files = files; if (ll.render <= renderFalla) throw new Error('lint: s3 sin cerrar'); return { id: 'x' }; },
     descargar: async (id, destino) => { await fs.writeFile(destino, 'mp4'); return destino; },
+    cuadro: async (id, destino) => { await fs.writeFile(destino, 'jpg'); return destino; },
   };
   const voz = async (texto) => ({ wav: wavFalso(), palabras: palabrasDe([texto]) });
   return { acm, claude, render, voz, ll, buscar: async () => noticias };
@@ -63,6 +64,8 @@ test('de punta a punta: investiga, escribe, arma el proyecto y lo deja para apro
   const n = f.ll.narrado[0];
   assert.equal(n.publico, 'isi_te_cuenta');
   assert.match(n.file_url, /^https:\/\/editor\.x\/entregas\/[0-9a-f-]{36}\.mp4$/);
+  assert.match(n.cover_url, /^https:\/\/editor\.x\/entregas\/[0-9a-f-]{36}\.jpg$/);
+  assert.match(String(f.ll.portada['index.html']), /ISI TE CUENTA/);
   assert.equal(n.moment.guion.length, 12);
   assert.match(f.ll.claude.find((c) => c.h === 'guion_isi').usuario, /Shacá la bashura/);
 });
