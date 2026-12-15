@@ -216,6 +216,7 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   // 5) a ACM, para aprobar
   const reel = await acm.narrado({
     project_id: projectId, edicion_id: id, publico, title: `Isi · ${g.titulo}`.slice(0, 200), caption: g.caption, hashtags: g.hashtags,
+    aprobado: process.env.ISI_PUBLICAR_DIRECTO !== 'no', // sale directo sin «Para aprobar» (pedido de Gero, 15/12/2026)
     file_url: `${String(publicUrl || '').replace(/\/+$/, '')}/entregas/${path.basename(archivo)}`, duration: tramos.at(-1).fin,
     moment: { tema: g.tema, fuentes: g.fuentes, guion: g.escenas.map((e) => ({ id: e.id, isi: e.isi, texto: e.texto })), fichas_nuevas: nuevas.length },
   });
