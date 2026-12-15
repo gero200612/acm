@@ -1256,7 +1256,7 @@ function finish(drag, card) {
   card.classList.remove('ghost');
   document.body.classList.remove('cal-dragging');
 }
-const POST_ST = { programado: 'Programado', publicando: 'Publicando…', publicado: 'Publicado', fallido: 'Falló', bloqueado: 'Bloqueado' };
+const POST_ST = { programado: 'Programado', publicando: 'Publicando…', publicado: 'Publicado', fallido: 'Falló', bloqueado: 'Bloqueado', borrado: 'Ya no está en la red' };
 function postDialog(ids) {
   const L = ids.map((id) => state.posts.find((x) => x.id === id)).filter(Boolean);
   if (!L.length) return;

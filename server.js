@@ -19,6 +19,7 @@ import { ask, askError, agentReady } from './agent.js';
 import { initTrace, traced, mask } from './trace.js';
 import { runBanco } from './banco.js';
 import { probe, review } from './mp4probe.js';
+import { verificarPublicadas } from './verificar-publicadas.js';
 import { r2Ready, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
 import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots, clipBase } from './rules.js';
 import { FIELDS, makeVault, publicFields, mergeFields, testConnection } from './connections.js';
@@ -2131,6 +2132,15 @@ function repartoDelDia() {
   for (const p of all('SELECT id FROM projects WHERE demo = 0')) replanificar(p.id);
 }
 if (process.env.ACM_SCHEDULER !== 'off') { setInterval(repartoDelDia, 60e3); setTimeout(repartoDelDia, 5000); }
+
+// publicaciones borradas a mano en la red: una vez por día (y a los 10 min de arrancar) se marcan como 'borrado'
+let verificando = false;
+async function verificarDelDia() {
+  if (verificando) return; verificando = true;
+  try { await verificarPublicadas({ all, run, abrir: (c) => vault.open(c), desde: localNow(-30 * 24 * 60).slice(0, 16) }); } catch (e) { console.error('verificar publicadas:', e.message); }
+  finally { verificando = false; }
+}
+if (process.env.ACM_SCHEDULER !== 'off') { setInterval(verificarDelDia, 24 * 3600e3); setTimeout(verificarDelDia, 10 * 60e3); }
 
 // métricas: cada 6 h se leen las publicaciones de los últimos 7 días (sin proyectos de demostración); un error de una red no frena a las otras
 let leyendoMetricas = false;
