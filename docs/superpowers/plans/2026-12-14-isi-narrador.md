@@ -16,7 +16,7 @@ Primero un video completo en producción para ver la calidad; después, el calen
 
 ## Bloqueo
 
-- [ ] Gero carga `AZURE_SPEECH_KEY` y `AZURE_SPEECH_REGION` en `/opt/acm/env/estudio.env` del servidor (sin eso no hay voz y no se muestra Isi).
+- [x] Gero carga `AZURE_SPEECH_KEY` y `AZURE_SPEECH_REGION` en `/opt/acm/env/estudio.env` del servidor (15/12: venían con \r de Windows, se limpiaron; la suscripción de Azure estaba deshabilitada y Gero la pasó a pago por uso, plan Basic, recurso Sincro-voz F0).
 
 ## Pasos
 
@@ -26,6 +26,9 @@ Primero un video completo en producción para ver la calidad; después, el calen
 - [x] Editor: trabajo `narrador` (investigar → guion → Estudio → subir a ACM), con pruebas sin red (Claude y SearXNG falsos).
 - [x] ACM: `POST /api/projects/:id/narrador` (Generar ahora) y rutas del editor (`/api/editor/narrador/*`, `/api/editor/narrado`).
 - [ ] ACM: disparo lunes/jueves 10:00 (hora AR) para el proyecto 3, público `isi_te_cuenta`, y botón en la pantalla.
-- [ ] Desplegar (Estudio a mano con pase; acm/editor por main) y correr un video completo en producción.
-- [ ] Gero mira el video; ajustes de calidad.
+- [x] Desplegar y correr un video completo en producción (reel 68, 14/12: 223 s, USD 0,24). — Gero lo comparó con el boceto: muy por debajo (escenas genéricas, Isi fija). Se rehace como el boceto ↓
+- [x] Gero mira el video; ajustes de calidad. — pidió nivel boceto y la voz de @telodigoconia
+- [x] Voz: comparación por huella de voz (sherpa-onnx) contra 151 voces de Azure; Gero eligió it-IT-GiuseppeMultilingualNeural hablando es-AR (15/12).
+- [x] Nivel boceto: la IA (Opus) escribe las escenas HTML+GSAP de cada tema con los ejemplos del boceto; kit fijo (Isi alterna grande/chica con boca, parpadeo y gestos; subtítulos karaoke; cortes); voz con tiempos por palabra (SDK de Azure); servicio isi-render (HyperFrames 0.10.44) en el servidor.
+- [ ] Video nuevo en producción con el sistema nivel boceto y la voz Giuseppe; Gero lo mira.
 - [ ] Activar el calendario lunes y jueves.
