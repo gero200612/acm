@@ -54,7 +54,7 @@ Animación (es lo que hace bueno al video):
 - Movimiento con intención: rebotes back.out, cosas que se arman y se rompen, rutas que se dibujan (strokeDashoffset), números que cuentan (con un objeto y onUpdate), cruces que tachan, sellos que caen, flechas que suben o bajan.
 - Cada escena tiene al menos 3 momentos animados y algo que se mueve suave todo el tiempo (flotar, girar ruedas, latir).
 - La escena dura lo que dice "duracion": ningún tween termina después.
-- Los datos se ven grandes y con su fuente chica abajo («Fuente: …», Montserrat 26-30 px), sin inventar nada que no esté en el texto de la escena.
+- Los datos se ven grandes y con su fuente chica abajo («Fuente: …», Montserrat 26-30 px), sin inventar nada que no esté en el texto de la escena. NINGÚN número, año, precio ni porcentaje que no esté en «Números que pueden verse escritos» (ni de adorno en carteles, calendarios o gráficos): solo se permite numerar del 1 al 12.
 
 Reglas técnicas (si no, el video no se arma):
 - Todo id y toda clase nueva de la escena empieza con «<id>-» (ej. s3-bus). No uses #isi, #root ni los ids de otras escenas.
@@ -69,7 +69,7 @@ export function pedidoDeEscenas({ guion, tramos, palabras, primeras }) {
   return guion.escenas.map((e, i) => {
     const t = tramos[i], desde = primeras[i], hasta = i + 1 < primeras.length ? primeras[i + 1] : palabras.length;
     const pal = palabras.slice(desde, hasta).map((p) => `${p.texto}@${r2(p.desde - t.inicio)}`).join(' ');
-    return `### ${e.id} — duracion ${t.duracion} s (empieza en el segundo ${t.inicio} del video) — Isi: ${i === 0 ? 'fuera' : e.isi}\nDice: «${e.texto}»\nIdea visual: ${e.idea_visual}\nPalabras (segundo local): ${pal}`;
+    return `### ${e.id} — duracion ${t.duracion} s (empieza en el segundo ${t.inicio} del video) — Isi: ${i === 0 ? 'fuera' : e.isi}\nDice: «${e.texto}»\nIdea visual: ${e.idea_visual}\nNúmeros que pueden verse escritos (ningún otro, salvo numerar del 1 al 12): ${(e.datos_en_pantalla || []).join(', ') || 'ninguno'}\nPalabras (segundo local): ${pal}`;
   }).join('\n\n');
 }
 
@@ -96,3 +96,20 @@ export function revisarEscenas(r, ids) {
 }
 
 export const htmlDeEscena = (e) => escenaHtml(e.id, e);
+
+// números escritos en las escenas que no están en la lista del guion (ni en lo que dice esa escena): un dato inventado en un dibujo
+const norm = (n) => String(n).replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+export function numerosInventados(r, guion) {
+  const err = [];
+  for (const e of guion.escenas || []) {
+    const esc = (r?.escenas || []).find((x) => x.id === e.id);
+    if (!esc) continue;
+    const permitidos = new Set([...(e.datos_en_pantalla || []), ...(String(e.texto).match(/\d[\d.,]*/g) || [])].map(norm).filter(Boolean));
+    // texto visible: el cuerpo sin etiquetas ni atributos, y los textos que el JS escribe (innerHTML/textContent y valores de contadores)
+    const visible = String(esc.cuerpo).replace(/<[^>]*>/g, ' ') + ' ' + (String(esc.js).match(/(textContent|innerHTML|innerText)\s*=\s*[^;]+|\bv(al(ue)?)?\s*:\s*\d[\d.,]*/g) || []).join(' ');
+    const nums = [...new Set((visible.match(/\d[\d.,]*/g) || []).map(norm).filter(Boolean))];
+    const raros = nums.filter((n) => Number(n) > 12 && !permitidos.has(n));
+    if (raros.length) err.push(`${e.id}: muestra números que no están en sus datos (${raros.slice(0, 6).join(', ')}): sacalos o usá solo ${[...permitidos].join(', ') || 'ninguno'}.`);
+  }
+  return err;
+}

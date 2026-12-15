@@ -120,3 +120,22 @@ test('buscarNoticias junta resultados de noticias sin repetir links', async () =
   assert.equal(r.length, 1);
   assert.equal(r[0].titulo, 'Hola');
 });
+
+test('números inventados en un dibujo se detectan (el «1975» del video de tasas)', async () => {
+  const { numerosInventados } = await import('./isi/escenas.js');
+  const guion = { escenas: [{ id: 's5', texto: 'En mil novecientos noventa y nueve había menos del sesenta por ciento.', datos_en_pantalla: ['60%', '1999'] }] };
+  const bien = { escenas: [{ id: 's5', cuerpo: '<div id="s5-a">60%</div><div id="s5-b">1999</div><span>3</span>', js: '' }] };
+  const mal = { escenas: [{ id: 's5', cuerpo: '<div id="s5-a">60%</div><div id="s5-c">1975</div>', js: "tl.to(o, { v: 2027 })" }] };
+  assert.deepEqual(numerosInventados(bien, guion), []);
+  const e = numerosInventados(mal, guion);
+  assert.match(e[0], /1975/);
+  assert.match(e[0], /2027/);
+});
+
+test('los subtítulos no mezclan palabras de dos escenas', () => {
+  const pal = palabrasDe(['uno dos', 'tres cuatro cinco']);
+  const corte = pal[2].desde - 0.12;
+  const g = grupos(pal, 3, [corte]);
+  assert.deepEqual(g[0], [0, 1]);
+  assert.equal(g[1][0], 2);
+});

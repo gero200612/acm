@@ -96,9 +96,11 @@ export function tiemposDeEscenas(escenas, palabras, finVoz) {
 }
 
 // subtítulos: grupos de hasta 3 palabras (corta en puntuación), la que suena se pinta de verde
-export function grupos(palabras, max = 3) {
+export function grupos(palabras, max = 3, cortes = []) {
   const out = []; let g = [];
   palabras.forEach((p, i) => {
+    // una palabra que empieza en otra escena arranca un grupo nuevo (el subtítulo no mezcla frases de dos escenas)
+    if (g.length && cortes.some((c) => palabras[g[0]].desde < c && p.desde >= c - 0.13)) { out.push(g); g = []; }
     g.push(i);
     if (g.length >= max || /[.,;:?!¿¡]$/.test(p.texto)) { out.push(g); g = []; }
   });
@@ -106,8 +108,8 @@ export function grupos(palabras, max = 3) {
   return out;
 }
 
-export function subtitulosHtml(palabras, finVoz) {
-  const G = grupos(palabras), caps = [], js = [];
+export function subtitulosHtml(palabras, finVoz, cortes = []) {
+  const G = grupos(palabras, 3, cortes), caps = [], js = [];
   G.forEach((gr, n) => {
     const st = Math.max(0.12, palabras[gr[0]].desde - 0.06);
     const sig = n + 1 < G.length ? palabras[G[n + 1][0]].desde - 0.06 : finVoz + 0.8;

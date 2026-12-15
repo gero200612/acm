@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { MODELOS, usoDelTrabajo, resumirUso } from './claude.js';
 import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente } from './isi/kit.js';
-import { escribirEscenas, revisarEscenas, htmlDeEscena } from './isi/escenas.js';
+import { escribirEscenas, revisarEscenas, htmlDeEscena, numerosInventados } from './isi/escenas.js';
 import { sintetizar, primerasPalabras } from './isi/voz.js';
 
 export const ISI = {
@@ -152,7 +152,7 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   etapa('fichas');
   const fichas = [...nuevas, ...ctx.fichas];
   // 2) guion: el mejor tema todavía no contado, en escenas (lo que dice Isi, dónde está y qué se ve)
-  const usados = ctx.usados.map((u) => `- ${u.tema || u.titulo} (${String(u.fecha || '').slice(0, 10)})`).join('\n') || '(ninguno todavía)';
+  const usados = ctx.usados.map((u) => `- ${u.tema || u.titulo} (${String(u.fecha || '').slice(0, 10)}); fuentes: ${(u.fuentes || []).join(' · ') || 's/d'}`).join('\n') || '(ninguno todavía)';
   const base = `Fichas de investigación (las más nuevas primero):\n${fichas.slice(0, 80).map(resumenFicha).join('\n')}\n\nTemas que Isi ya contó (no repetir):\n${usados}`;
   let g, errores = [];
   for (let i = 0; i < intentos; i++) {
@@ -175,7 +175,7 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   let esc, problemas = [], res;
   for (let i = 0; i < 3; i++) {
     esc = await escribirEscenas({ claude, guion: g, tramos, palabras, primeras, errores: problemas, anterior: esc });
-    problemas = revisarEscenas(esc, g.escenas.map((e) => e.id));
+    problemas = [...revisarEscenas(esc, g.escenas.map((e) => e.id)), ...numerosInventados(esc, g)];
     if (problemas.length) { log(`[narrador] escenas con problemas (${i + 1}): ${problemas.join(' | ').slice(0, 400)}`); continue; }
     etapa(`escenas${i + 1}`);
     try {
@@ -213,12 +213,13 @@ export const HERRAMIENTA_GUION_ISI = {
       escenas: {
         type: 'array', description: '7 a 9 escenas, en orden: s1, s2, …',
         items: {
-          type: 'object', additionalProperties: false, required: ['id', 'texto', 'isi', 'idea_visual'],
+          type: 'object', additionalProperties: false, required: ['id', 'texto', 'isi', 'idea_visual', 'datos_en_pantalla'],
           properties: {
             id: { type: 'string', description: 's1, s2, s3…' },
             texto: { type: 'string', description: 'Lo que dice Isi en esta escena (1 o 2 frases cortas, 40 a 120 caracteres), para decir en voz alta' },
             isi: { type: 'string', enum: ['grande', 'chica'], description: 'grande: presentación, opinión o pregunta (Isi al centro); chica: escenas con datos o dibujos grandes' },
             idea_visual: { type: 'string', description: 'Qué se ve: el dibujo protagonista (ej. un colectivo que se frena y echa humo, un billete que se estira, un calendario que pasa hojas) y cómo se anima con las palabras' },
+            datos_en_pantalla: { type: 'array', items: { type: 'string' }, description: 'Los números exactos que se pueden ver escritos en esta escena, tal como salen en la ficha (ej. "60%", "1999", "$25.000"); vacío si no hay' },
           },
         },
       },
@@ -231,7 +232,7 @@ export const SYSTEM_GUION = `${LINEA_EDITORIAL}
 Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía no contó y escribir un reel de 30 a 45 segundos, como una historia corta:
 - s1 (gancho, Isi todavía no aparece): una pregunta o un dato que pica, nombrando San Isidro. Ej.: «¿Por qué San Isidro se quedó sin la 707?».
 - s2: «Soy Isi y te lo explico en un minuto» (o una variante corta), Isi grande.
-- s3 a s6: el tema contado paso a paso, un dato por escena, cada uno con un dibujo protagonista que se anima. Incluí el contraste «Con Posse… / Ahora…» SOLO si hay un dato real de los dos lados sobre EL MISMO tema; si no, contá bien un solo lado. Un solo tema por video: no mezcles temas que no tienen que ver.
+- s3 a s6: el tema contado paso a paso, un dato por escena, cada uno con un dibujo protagonista que se anima. Incluí el contraste «Con Posse… / Ahora…» SOLO si hay un dato real de los dos lados sobre EL MISMO tema; si no, contá bien un solo lado. Un solo tema por video: no mezcles temas que no tienen que ver. NO repitas datos ni fuentes de los videos anteriores (lista «Temas que Isi ya contó», con sus fuentes), ni siquiera como contraste: si para el contraste solo tenés un dato ya usado, no hagas contraste.
 - Penúltima: «Si querés entender San Isidro sin vueltas, seguime» (o variante), Isi grande.
 - Última: pregunta a los vecinos que invite a comentar, Isi grande.
 Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 380 a 620 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
@@ -265,7 +266,7 @@ export function proyectoIsi({ guion, escenas, tramos, palabras, wav, finVoz }) {
     'index.html': indexHtml({ tramos, total, finVoz }),
     'hyperframes.json': JSON.stringify({ paths: { blocks: 'compositions', assets: 'assets' } }),
     'compositions/isi.html': isiHtml({ tramos, modos, gestos: escenas.gestos || [], boca: envolvente(wav).valores, total }),
-    'compositions/subtitulos.html': subtitulosHtml(palabras, finVoz),
+    'compositions/subtitulos.html': subtitulosHtml(palabras, finVoz, tramos.slice(1).map((t) => t.inicio)),
     'compositions/cortes.html': cortesHtml(tramos),
     'assets/audio/voz.wav': wav,
     'assets/fonts/BootzyTM.ttf': fs.readFileSync(new URL('./isi/kit/fonts/BootzyTM.ttf', import.meta.url)),
