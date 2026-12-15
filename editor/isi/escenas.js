@@ -7,7 +7,7 @@ import { AZUL, VERDE, CREMA, TINTA, ROJO, GESTOS, escenaHtml } from './kit.js';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 export const EJEMPLOS = ['ejemplo-s1.html', 'ejemplo-s3.html', 'ejemplo-s5.html', 'ejemplo-s7.html'].map((f) => fs.readFileSync(path.join(AQUI, 'kit', f), 'utf8'));
-export const MODELO_ESCENAS = process.env.ISI_MODELO_ESCENAS || 'claude-opus-5-5';
+export const MODELO_ESCENAS = process.env.ISI_MODELO_ESCENAS || 'claude-sonnet-5-5'; // Sonnet desde el 15/12 (Opus costaba el doble); volver con ISI_MODELO_ESCENAS=claude-opus-5-5
 
 export const HERRAMIENTA_ESCENAS = {
   name: 'escenas_isi',
