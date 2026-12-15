@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { narrar, buscarNoticias, revisarGuion, proyectoIsi, alternarIsi } from './narrador.js';
+import { narrar, buscarNoticias, revisarGuion, proyectoIsi, alternarIsi, escribirEnTandas } from './narrador.js';
 import { revisarEscenas } from './isi/escenas.js';
 import { primerasPalabras } from './isi/voz.js';
 import { tiemposDeEscenas, grupos, envolvente } from './isi/kit.js';
@@ -179,4 +179,25 @@ test('las escenas se escriben en tandas de 7 y se juntan', () => {
   const pal = palabrasDe(TEXTOS), prim = primerasPalabras(GUION.escenas, pal);
   assert.equal(GUION.escenas.length, 12);
   assert.ok(prim.every((x, i) => i === 0 || x > prim[i - 1]));
+});
+
+test('las cuentas del JS no cuentan como números en pantalla (el «1000» de «/ 1000 + mil» del video de Ponzi)', async () => {
+  const { numerosInventados, textoDelJs } = await import('./isi/escenas.js');
+  const guion = { escenas: [{ id: 's7', texto: 'Juntó cuatrocientos veinte mil dólares en 1920.', datos_en_pantalla: ['420000', '1920'] }] };
+  const js = "tl.to(o, { v: 420000, onUpdate: () => { el.textContent = Math.round(o.v / 1000) + ' mil'; } }); n.innerHTML = `${Math.floor(o.v * 100) / 100} USD`;";
+  const bien = { escenas: [{ id: 's7', cuerpo: '<div id="s7-a">1920</div>', js }] };
+  assert.deepEqual(numerosInventados(bien, guion), []);
+  assert.match(textoDelJs("x.textContent = 'Año 1975'"), /1975/);
+  const mal = { escenas: [{ id: 's7', cuerpo: '<div id="s7-a">1920</div>', js: js + " t.textContent = 'en 1999';" }] };
+  assert.match(numerosInventados(mal, guion)[0], /1999/);
+});
+
+test('escribirEnTandas le pasa el modelo de respaldo a la IA', async () => {
+  const modelos = [];
+  const claude = { estructurado: async (o) => { modelos.push(o.modelo); return { escenas: [{ id: 's1', cuerpo: '', css: '', js: '' }], gestos: [] }; } };
+  const guion = { tema: 't', escenas: [{ id: 's1', texto: 'hola', isi: 'grande', idea_visual: 'x' }] };
+  const arg = { claude, guion, tramos: [{ inicio: 0, fin: 2, duracion: 2 }], palabras: [{ texto: 'hola', desde: 0, hasta: 1 }], primeras: [0] };
+  await escribirEnTandas(arg);
+  await escribirEnTandas({ ...arg, modelo: 'claude-opus-5-5' });
+  assert.deepEqual(modelos, ['claude-sonnet-5-5', 'claude-opus-5-5']);
 });

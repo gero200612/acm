@@ -7,10 +7,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { MODELOS, usoDelTrabajo, resumirUso } from './claude.js';
 import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente } from './isi/kit.js';
-import { escribirEscenas, revisarEscenas, htmlDeEscena, numerosInventados } from './isi/escenas.js';
+import { escribirEscenas, revisarEscenas, htmlDeEscena, numerosInventados, MODELO_ESCENAS, MODELO_RESPALDO } from './isi/escenas.js';
 
 // las escenas se escriben de a 7 como máximo por pedido (un video largo en un solo pedido se corta por tope de tokens); se juntan al final
-export async function escribirEnTandas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null, tanda = 7 }) {
+export async function escribirEnTandas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null, tanda = 7, modelo }) {
   const out = { escenas: [], gestos: [] };
   for (let i = 0; i < guion.escenas.length; i += tanda) {
     const idx = guion.escenas.slice(i, i + tanda).map((_, k) => i + k);
@@ -19,7 +19,7 @@ export async function escribirEnTandas({ claude, guion, tramos, palabras, primer
     const prev = anterior ? { escenas: (anterior.escenas || []).filter((e) => ids.has(e.id)), gestos: (anterior.gestos || []).filter((g) => g.t >= tramos[idx[0]].inicio && g.t < tramos[idx.at(-1)].fin) } : null;
     const errs = errores.filter((e) => [...ids].some((id) => e.startsWith(`${id}:`) || e.includes(` ${id}`)) || !/^s\d+:/.test(e));
     if (anterior && !errs.length && prev.escenas.length === idx.length) { out.escenas.push(...prev.escenas); out.gestos.push(...prev.gestos); continue; }
-    const r = await escribirEscenas({ claude, guion: parcial, tramos: idx.map((k) => tramos[k]), palabras, primeras: idx.map((k) => primeras[k]).concat(idx.at(-1) + 1 < primeras.length ? [primeras[idx.at(-1) + 1]] : []), errores: errs, anterior: prev });
+    const r = await escribirEscenas({ claude, guion: parcial, tramos: idx.map((k) => tramos[k]), palabras, primeras: idx.map((k) => primeras[k]).concat(idx.at(-1) + 1 < primeras.length ? [primeras[idx.at(-1) + 1]] : []), errores: errs, anterior: prev, ...(modelo ? { modelo } : {}) });
     out.escenas.push(...(r?.escenas || [])); out.gestos.push(...(r?.gestos || []));
   }
   return out;
@@ -160,6 +160,18 @@ export async function narrar(o) {
   return { ...r, segundos: Math.round((Date.now() - t0) / 1000), etapas, costo_usd: costo.total_usd };
 }
 
+// escenas rechazadas, para ver después qué escribió la IA (fuera de /entregas, que se sirve sin token)
+function guardarRechazo(dir, datos, log) {
+  if (!dir) return;
+  try {
+    const carpeta = path.join(path.dirname(dir), 'isi-rechazos');
+    fs.mkdirSync(carpeta, { recursive: true });
+    const f = path.join(carpeta, `${new Date().toISOString().replace(/[:.]/g, '-')}-v${datos.vuelta}.json`);
+    fs.writeFileSync(f, JSON.stringify(datos, null, 1));
+    log(`[narrador] escenas rechazadas guardadas en ${f}`);
+  } catch (e) { log(`[narrador] no pude guardar el rechazo: ${e.message}`); }
+}
+
 async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetizar, render, buscar = async () => [], dir, publicUrl, log = () => {}, intentos = 3, etapa = () => {}, fase = faseIsi(), wiki = buscarWikipedia }) {
   log(`[narrador] etapa: ${fase}`);
   const ctx = await acm.narrador(projectId);
@@ -214,9 +226,16 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   // 4) las escenas (la IA) + el kit, y el render; si HyperFrames falla, una corrección con el registro
   let esc, problemas = [], res;
   for (let i = 0; i < 3; i++) {
-    esc = await escribirEnTandas({ claude, guion: g, tramos, palabras, primeras, errores: problemas, anterior: esc });
+    // la última vuelta con errores de escenas la escribe el modelo de respaldo (Opus): una escena trabada no tira el video entero
+    const modelo = i === 2 && problemas.length && !problemas[0].startsWith('HyperFrames') ? MODELO_RESPALDO : undefined;
+    if (modelo) log(`[narrador] última vuelta de escenas con ${modelo}`);
+    esc = await escribirEnTandas({ claude, guion: g, tramos, palabras, primeras, errores: problemas, anterior: esc, modelo });
     problemas = [...revisarEscenas(esc, g.escenas.map((e) => e.id)), ...numerosInventados(esc, g)];
-    if (problemas.length) { log(`[narrador] escenas con problemas (${i + 1}): ${problemas.join(' | ').slice(0, 400)}`); continue; }
+    if (problemas.length) {
+      log(`[narrador] escenas con problemas (${i + 1}): ${problemas.join(' | ').slice(0, 400)}`);
+      guardarRechazo(dir, { tema: g.tema, vuelta: i + 1, modelo: modelo || MODELO_ESCENAS, problemas, escenas: esc }, log);
+      continue;
+    }
     etapa(`escenas${i + 1}`);
     try {
       res = await render.armar(proyectoIsi({ guion: g, escenas: esc, tramos, palabras, wav, finVoz }));

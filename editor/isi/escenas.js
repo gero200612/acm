@@ -7,7 +7,9 @@ import { AZUL, VERDE, CREMA, TINTA, ROJO, GESTOS, escenaHtml } from './kit.js';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 export const EJEMPLOS = ['ejemplo-s1.html', 'ejemplo-s3.html', 'ejemplo-s5.html', 'ejemplo-s7.html'].map((f) => fs.readFileSync(path.join(AQUI, 'kit', f), 'utf8'));
-export const MODELO_ESCENAS = process.env.ISI_MODELO_ESCENAS || 'claude-sonnet-5-5'; // Sonnet desde el 15/12 (Opus costaba el doble); volver con ISI_MODELO_ESCENAS=claude-opus-5-5
+export const MODELO_ESCENAS = process.env.ISI_MODELO_ESCENAS || 'claude-sonnet-5-5';
+// si el modelo de escenas no logra pasar la revisión en dos vueltas, la última la escribe este (solo las tandas con errores)
+export const MODELO_RESPALDO = process.env.ISI_MODELO_RESPALDO || 'claude-opus-5-5'; // Sonnet desde el 15/12 (Opus costaba el doble); volver con ISI_MODELO_ESCENAS=claude-opus-5-5
 
 export const HERRAMIENTA_ESCENAS = {
   name: 'escenas_isi',
@@ -73,10 +75,10 @@ export function pedidoDeEscenas({ guion, tramos, palabras, primeras }) {
   }).join('\n\n');
 }
 
-export async function escribirEscenas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null }) {
+export async function escribirEscenas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null, modelo = MODELO_ESCENAS }) {
   const usuario = `Tema: ${guion.tema}\nFuentes: ${(guion.fuentes || []).join(' · ')}\n\nEjemplos de escenas aprobadas (estilo y nivel a igualar; no copies su contenido):\n\n${EJEMPLOS.join('\n\n')}\n\n---\nEscenas a escribir:\n\n${pedidoDeEscenas({ guion, tramos, palabras, primeras })}`
     + (errores.length ? `\n\n---\nTu versión anterior no pasó la revisión. Arreglá esto sin perder lo que estaba bien:\n${errores.map((e) => `- ${e}`).join('\n')}\n\nVersión anterior:\n${JSON.stringify(anterior).slice(0, 60000)}` : '');
-  const r = await claude.estructurado({ modelo: MODELO_ESCENAS, system: SYSTEM_ESCENAS, usuario, herramienta: HERRAMIENTA_ESCENAS, maxTokens: 64000, esfuerzo: 'medium' });
+  const r = await claude.estructurado({ modelo, system: SYSTEM_ESCENAS, usuario, herramienta: HERRAMIENTA_ESCENAS, maxTokens: 64000, esfuerzo: 'medium' });
   return r;
 }
 
@@ -99,6 +101,15 @@ export const htmlDeEscena = (e) => escenaHtml(e.id, e);
 
 // números escritos en las escenas que no están en la lista del guion (ni en lo que dice esa escena): un dato inventado en un dibujo
 const norm = (n) => String(n).replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+// lo que el JS escribe en pantalla: los literales de texto de textContent/innerHTML/innerText (no las cuentas,
+// como el «/ 1000» de «Math.round(o.v / 1000) + ' mil'») y los valores finales de los contadores (v: 420000)
+export function textoDelJs(js) {
+  const s = String(js || '');
+  const asignado = (s.match(/(textContent|innerHTML|innerText)\s*=\s*[^;\n]+/g) || [])
+    .map((x) => (x.replace(/\$\{[^}]*\}/g, ' ').match(/'[^']*'|"[^"]*"|`[^`]*`/g) || []).join(' '));
+  const contadores = s.match(/\bv(al(ue)?)?\s*:\s*\d[\d.,]*/g) || [];
+  return [...asignado, ...contadores].join(' ');
+}
 export function numerosInventados(r, guion) {
   const err = [];
   for (const e of guion.escenas || []) {
@@ -106,7 +117,7 @@ export function numerosInventados(r, guion) {
     if (!esc) continue;
     const permitidos = new Set([...(e.datos_en_pantalla || []), ...(String(e.texto).match(/\d[\d.,]*/g) || [])].map(norm).filter(Boolean));
     // texto visible: el cuerpo sin etiquetas ni atributos, y los textos que el JS escribe (innerHTML/textContent y valores de contadores)
-    const visible = String(esc.cuerpo).replace(/<[^>]*>/g, ' ') + ' ' + (String(esc.js).match(/(textContent|innerHTML|innerText)\s*=\s*[^;]+|\bv(al(ue)?)?\s*:\s*\d[\d.,]*/g) || []).join(' ');
+    const visible = String(esc.cuerpo).replace(/<[^>]*>/g, ' ') + ' ' + textoDelJs(esc.js);
     const nums = [...new Set((visible.match(/\d[\d.,]*/g) || []).map(norm).filter(Boolean))];
     const raros = nums.filter((n) => Number(n) > 12 && !permitidos.has(n));
     if (raros.length) err.push(`${e.id}: muestra números que no están en sus datos (${raros.slice(0, 6).join(', ')}): sacalos o usá solo ${[...permitidos].join(', ') || 'ninguno'}.`);
