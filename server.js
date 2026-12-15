@@ -2142,6 +2142,22 @@ async function avisos() {
   try { await flushAlerts(db, { now: localNow() }); } catch (e) { console.error('avisos:', mask(e.message)); }
 }
 if (process.env.ACM_SCHEDULER !== 'off') { setInterval(avisos, 60e3); setTimeout(avisos, 20e3); }
+// narrador (Isi te cuenta): lunes y jueves desde las 10:00 (hora local) pide un video al editor por cada «proyecto:público» de
+// ACM_NARRADOR (ej. «3:isi_te_cuenta»); sin la variable no corre. Una vez por día: si ese día ya hay un video del narrador, no repite.
+const narradoEl = new Set();
+async function narradorDelDia() {
+  const now = localNow(), day = now.slice(0, 10);
+  if (now.slice(11, 16) < '10:00' || ![1, 4].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) return;
+  for (const par of String(process.env.ACM_NARRADOR || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const [pid, publico] = par.split(':'), clave = `${day}:${par}`;
+    if (narradoEl.has(clave) || !(Number(pid) > 0) || !publico) continue;
+    narradoEl.add(clave);
+    if (get("SELECT 1 FROM reels WHERE project_id = ? AND clip_id LIKE 'narrador-%' AND publico = ? AND substr(created_at, 1, 10) >= ?", Number(pid), publico, day)) continue;
+    try { await pedirNarrado(Number(pid), publico); console.log(`narrador: pedido para ${par}`); } catch (e) { console.error(`narrador ${par}:`, e.message); }
+  }
+}
+if (process.env.ACM_SCHEDULER !== 'off' && process.env.ACM_NARRADOR) { setInterval(narradorDelDia, 5 * 60e3); setTimeout(narradorDelDia, 60e3); }
+
 // resumen diario a las 22:00 (hora local) por proyecto que no es de demostración; si el servidor arranca más tarde ese día, se manda al arrancar. Una vez por día (addAlert no repite).
 async function resumenDelDia() {
   const now = localNow();
