@@ -76,7 +76,7 @@ export function pedidoDeEscenas({ guion, tramos, palabras, primeras }) {
 export async function escribirEscenas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null }) {
   const usuario = `Tema: ${guion.tema}\nFuentes: ${(guion.fuentes || []).join(' · ')}\n\nEjemplos de escenas aprobadas (estilo y nivel a igualar; no copies su contenido):\n\n${EJEMPLOS.join('\n\n')}\n\n---\nEscenas a escribir:\n\n${pedidoDeEscenas({ guion, tramos, palabras, primeras })}`
     + (errores.length ? `\n\n---\nTu versión anterior no pasó la revisión. Arreglá esto sin perder lo que estaba bien:\n${errores.map((e) => `- ${e}`).join('\n')}\n\nVersión anterior:\n${JSON.stringify(anterior).slice(0, 60000)}` : '');
-  const r = await claude.estructurado({ modelo: MODELO_ESCENAS, system: SYSTEM_ESCENAS, usuario, herramienta: HERRAMIENTA_ESCENAS, maxTokens: 32000, esfuerzo: 'high' });
+  const r = await claude.estructurado({ modelo: MODELO_ESCENAS, system: SYSTEM_ESCENAS, usuario, herramienta: HERRAMIENTA_ESCENAS, maxTokens: 64000, esfuerzo: 'medium' });
   return r;
 }
 
