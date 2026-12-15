@@ -1,0 +1,98 @@
+// La IA escribe las escenas de cada video de Isi como las del boceto: dibujos SVG propios del tema, títulos en Bootzy,
+// chips, cifras y animación GSAP al compás de las palabras. El kit (kit.js) pone a Isi, los subtítulos y los cortes.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AZUL, VERDE, CREMA, TINTA, ROJO, GESTOS, escenaHtml } from './kit.js';
+
+const AQUI = path.dirname(fileURLToPath(import.meta.url));
+export const EJEMPLOS = ['ejemplo-s1.html', 'ejemplo-s3.html', 'ejemplo-s5.html', 'ejemplo-s7.html'].map((f) => fs.readFileSync(path.join(AQUI, 'kit', f), 'utf8'));
+export const MODELO_ESCENAS = process.env.ISI_MODELO_ESCENAS || 'claude-opus-5-5';
+
+export const HERRAMIENTA_ESCENAS = {
+  name: 'escenas_isi',
+  description: 'El HTML y la animación de cada escena del video, y los gestos de Isi',
+  input_schema: {
+    type: 'object', additionalProperties: false, required: ['escenas', 'gestos'],
+    properties: {
+      escenas: {
+        type: 'array',
+        items: {
+          type: 'object', additionalProperties: false, required: ['id', 'fondo', 'css', 'cuerpo', 'js'],
+          properties: {
+            id: { type: 'string', description: 'El id de la escena (s1, s2, …) tal como vino' },
+            fondo: { type: 'string', enum: ['azul', 'crema'] },
+            css: { type: 'string', description: 'CSS extra de la escena (sin <style>); todo selector empieza con #<id>- para no chocar' },
+            cuerpo: { type: 'string', description: 'El HTML de la escena (va adentro de #root, después del fondo); ids con el prefijo <id>-' },
+            js: { type: 'string', description: 'Solo llamadas a tl (la línea de tiempo GSAP de la escena, ya creada): tl.fromTo/tl.to/tl.set con tiempos en segundos LOCALES de la escena' },
+          },
+        },
+      },
+      gestos: {
+        type: 'array', description: 'Gestos de Isi en momentos clave (segundo ABSOLUTO del video), 4 a 10 en total',
+        items: { type: 'object', additionalProperties: false, required: ['t', 'gesto'], properties: { t: { type: 'number' }, gesto: { type: 'string', enum: GESTOS } } },
+      },
+    },
+  },
+};
+
+export const SYSTEM_ESCENAS = `Sos el animador de «Isi te cuenta»: videos verticales 1080×1920 de ~40 s donde Isi, una narradora dibujada, explica un tema de San Isidro. Escribís las escenas en HTML + GSAP para HyperFrames, con el mismo nivel y estilo que los ejemplos (son de un video aprobado).
+
+Paleta: azul ${AZUL}, verde ${VERDE}, crema ${CREMA}, tinta ${TINTA} (contornos de 5-8 px, sombras duras 6px 6px 0), rojo ${ROJO} solo para lo malo (cruces, alertas). Fondos: clase bg-azul o bg-crema (los pone el kit según "fondo"), alternalos.
+Tipografía: títulos con la clase .titulo (Bootzy, mayúsculas, 110-190 px), chips con .chip (Bootzy 44-60 px, fondo verde o blanco), textos chicos en Montserrat 800. Clases disponibles: .titulo, .chip, .centro.
+Dibujos: SVG plano propio del tema (colectivos, casas, edificios, billetes, calendarios, mapas, personas simples, carteles, autos, árboles, tachos, lupas, flechas), con contorno ${TINTA}; nada de fotos ni imágenes externas.
+
+Zonas (Isi y subtítulos los pone el kit, no los dibujes):
+- Subtítulos: franja y 1120-1240. Nada importante ahí.
+- Isi «grande»: ocupa x 310-770, y 480-1125. El contenido va arriba (y 150-470) o a los costados angostos.
+- Isi «chica»: ocupa x 370-710, y 960-1440. El contenido va en y 150-930 (o los costados abajo).
+- Isi «fuera» (solo s1, el gancho): toda la pantalla es tuya, menos los subtítulos.
+- Arriba de y 150 nada (lo tapa la app). Abajo de 1450 nada importante.
+
+Animación (es lo que hace bueno al video):
+- Cada elemento entra cuando se dice su palabra (tenés el segundo local de cada palabra). Nada aparece todo junto.
+- Movimiento con intención: rebotes back.out, cosas que se arman y se rompen, rutas que se dibujan (strokeDashoffset), números que cuentan (con un objeto y onUpdate), cruces que tachan, sellos que caen, flechas que suben o bajan.
+- Cada escena tiene al menos 3 momentos animados y algo que se mueve suave todo el tiempo (flotar, girar ruedas, latir).
+- La escena dura lo que dice "duracion": ningún tween termina después.
+- Los datos se ven grandes y con su fuente chica abajo («Fuente: …», Montserrat 26-30 px), sin inventar nada que no esté en el texto de la escena.
+
+Reglas técnicas (si no, el video no se arma):
+- Todo id y toda clase nueva de la escena empieza con «<id>-» (ej. s3-bus). No uses #isi, #root ni los ids de otras escenas.
+- En "js" solo tl.fromTo / tl.to / tl.set / tl.add / tl.call y bucles for simples; tiempos numéricos en segundos locales; nada de setTimeout, fetch, Math.random ni Date.
+- Para SVG que gira usá svgOrigin; para transformOrigin en HTML, porcentajes.
+- Gestos de Isi: elegí 4 a 10 momentos (segundo ABSOLUTO = inicio de la escena + segundo local) con el gesto que acompaña lo que dice (saluda al presentarse, señala un dato, niega ante algo malo, preocupada, festeja algo bueno, abre_manos en la pregunta final).`;
+
+const r2 = (n) => Math.round(n * 100) / 100;
+
+// lo que se le pasa al modelo por escena: texto, modo de Isi, idea, duración y el segundo local de cada palabra
+export function pedidoDeEscenas({ guion, tramos, palabras, primeras }) {
+  return guion.escenas.map((e, i) => {
+    const t = tramos[i], desde = primeras[i], hasta = i + 1 < primeras.length ? primeras[i + 1] : palabras.length;
+    const pal = palabras.slice(desde, hasta).map((p) => `${p.texto}@${r2(p.desde - t.inicio)}`).join(' ');
+    return `### ${e.id} — duracion ${t.duracion} s (empieza en el segundo ${t.inicio} del video) — Isi: ${i === 0 ? 'fuera' : e.isi}\nDice: «${e.texto}»\nIdea visual: ${e.idea_visual}\nPalabras (segundo local): ${pal}`;
+  }).join('\n\n');
+}
+
+export async function escribirEscenas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null }) {
+  const usuario = `Tema: ${guion.tema}\nFuentes: ${(guion.fuentes || []).join(' · ')}\n\nEjemplos de escenas aprobadas (estilo y nivel a igualar; no copies su contenido):\n\n${EJEMPLOS.join('\n\n')}\n\n---\nEscenas a escribir:\n\n${pedidoDeEscenas({ guion, tramos, palabras, primeras })}`
+    + (errores.length ? `\n\n---\nTu versión anterior no pasó la revisión. Arreglá esto sin perder lo que estaba bien:\n${errores.map((e) => `- ${e}`).join('\n')}\n\nVersión anterior:\n${JSON.stringify(anterior).slice(0, 60000)}` : '');
+  const r = await claude.estructurado({ modelo: MODELO_ESCENAS, system: SYSTEM_ESCENAS, usuario, herramienta: HERRAMIENTA_ESCENAS, maxTokens: 32000, esfuerzo: 'high' });
+  return r;
+}
+
+// revisión barata antes de renderizar: ids, prefijos y cosas prohibidas en el JS
+export function revisarEscenas(r, ids) {
+  const err = [];
+  const porId = new Map((r?.escenas || []).map((e) => [e.id, e]));
+  for (const id of ids) {
+    const e = porId.get(id);
+    if (!e) { err.push(`Falta la escena ${id}.`); continue; }
+    if (/setTimeout|setInterval|fetch\(|Math\.random|Date\.|<script|window\.__timelines/.test(e.js + e.cuerpo)) err.push(`${id}: el JS usa algo prohibido (setTimeout, fetch, Math.random, Date, <script> o __timelines).`);
+    if (/#isi\b|#root\b/.test(e.css + e.js)) err.push(`${id}: toca #isi o #root.`);
+    const malos = [...String(e.cuerpo).matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]).filter((x) => !x.startsWith(`${id}-`));
+    if (malos.length) err.push(`${id}: ids sin el prefijo «${id}-»: ${malos.slice(0, 5).join(', ')}.`);
+  }
+  return err;
+}
+
+export const htmlDeEscena = (e) => escenaHtml(e.id, e);

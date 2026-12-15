@@ -1,0 +1,55 @@
+<template>
+  <style>
+@font-face { font-family: 'Bootzy'; src: url('assets/fonts/BootzyTM.ttf'); }
+#root { position: absolute; inset: 0; overflow: hidden; font-family: 'Montserrat', sans-serif; }
+.bg-azul { position: absolute; inset: 0; background: #184571; }
+.bg-azul::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 26px, transparent 26px 120px); }
+.bg-crema { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, #FFFFFF 0%, #F4F1E6 55%, #E6E1D0 100%); }
+.bg-crema::after { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(24,69,113,0.10) 2px, transparent 2.5px); background-size: 54px 54px; }
+.titulo { position: absolute; left: 0; right: 0; text-align: center; font-family: 'Bootzy', sans-serif; letter-spacing: 0.05em; line-height: 1.0; }
+.chip { display: inline-block; font-family: 'Bootzy', sans-serif; letter-spacing: 0.05em; padding: 10px 24px 6px; border-radius: 12px; border: 5px solid #10273F; box-shadow: 6px 6px 0 #10273F; }
+.centro { position: absolute; left: 0; right: 0; text-align: center; }
+
+
+  </style>
+  <div id="root" data-composition-id="s1" data-width="1080" data-height="1920" data-layout-allow-overlap>
+    <div class="bg-azul"></div>
+
+    <div class="titulo" id="s1-a" style="top:360px; font-size:92px; color:#fff;">¿POR QUÉ</div>
+    <div class="titulo" id="s1-b" style="top:470px; font-size:92px; color:#fff;">SAN ISIDRO</div>
+    <div class="titulo" id="s1-c" style="top:580px; font-size:76px; color:#fff;">SE QUEDÓ SIN</div>
+    <div class="centro" style="top:690px;"><span class="chip" id="s1-d" style="font-size:150px; background:#B6CD5C; color:#10273F;">LA 707?</span></div>
+    <div id="s1-bus" style="position:absolute; left:310px; top:880px;"><svg viewBox="0 0 440 230" width="460" xmlns="http://www.w3.org/2000/svg">
+  <g stroke="#10273F" stroke-width="6" stroke-linejoin="round">
+    <rect x="10" y="20" width="410" height="160" rx="28" fill="#FFFFFF"/>
+    <rect x="10" y="118" width="410" height="26" fill="#B6CD5C"/>
+    <rect x="40" y="44" width="70" height="56" rx="8" fill="#9EC3E6"/><rect x="122" y="44" width="70" height="56" rx="8" fill="#9EC3E6"/>
+    <rect x="204" y="44" width="70" height="56" rx="8" fill="#9EC3E6"/><rect x="286" y="44" width="54" height="56" rx="8" fill="#9EC3E6"/>
+    <rect x="352" y="40" width="52" height="96" rx="8" fill="#9EC3E6"/>
+    <rect x="300" y="0" width="110" height="40" rx="8" fill="#B6CD5C"/>
+    <g class="rueda"><circle cx="105" cy="186" r="30" fill="#2B3440"/><circle cx="105" cy="186" r="11" fill="#D9D9D9"/><rect x="101" y="160" width="8" height="14" fill="#D9D9D9" stroke="none"/></g>
+    <g class="rueda"><circle cx="330" cy="186" r="30" fill="#2B3440"/><circle cx="330" cy="186" r="11" fill="#D9D9D9"/><rect x="326" y="160" width="8" height="14" fill="#D9D9D9" stroke="none"/></g>
+  </g>
+  <text x="355" y="31" text-anchor="middle" font-family="Bootzy" font-size="34" letter-spacing="2" fill="#10273F">707</text>
+</svg></div>
+
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo('#s1-d', { scale: 1, rotation: -4 }, { scale: 1.08, rotation: -2, duration: 0.25, ease: 'power2.out' }, 0);
+    tl.to('#s1-d', { scale: 1, rotation: -3, duration: 0.3, ease: 'back.out(3)' }, 0.25);
+    tl.fromTo('#s1-a', { y: -40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: 'power3.out' }, 0.05);
+    tl.fromTo('#s1-b', { y: -40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: 'power3.out' }, 0.26);
+    tl.fromTo('#s1-c', { y: -40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: 'power3.out' }, 0.94);
+    tl.fromTo('#s1-bus', { x: -900 }, { x: 0, duration: 1.1, ease: 'power3.out' }, 0.3);
+    tl.fromTo('#s1-bus .rueda:nth-of-type(1)', { rotation: 0 }, { rotation: 1080, svgOrigin: '105 186', duration: 1.10, ease: 'power2.out' }, 0.30);
+    tl.fromTo('#s1-bus .rueda:nth-of-type(2)', { rotation: 0 }, { rotation: 1080, svgOrigin: '330 186', duration: 1.10, ease: 'power2.out' }, 0.30);
+    tl.to('#s1-bus', { rotation: -2, transformOrigin: '50% 100%', duration: 0.12, ease: 'power1.out' }, 1.4);
+    tl.to('#s1-bus', { rotation: 0, duration: 0.3, ease: 'back.out(4)' }, 1.52);
+    tl.to('#s1-d', { scale: 1.12, duration: 0.15, ease: 'power2.out', yoyo: true, repeat: 1 }, 2.90);
+    tl.to('#s1-d', { rotation: 3, duration: 0.15, ease: 'sine.inOut', yoyo: true, repeat: 3 }, 3.25);
+
+    window.__timelines["s1"] = tl;
+  </script>
+</template>

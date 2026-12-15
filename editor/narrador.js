@@ -4,7 +4,11 @@
 // Todo se inyecta (acm, estudio, claude, buscar): las pruebas corren sin red.
 import crypto from 'node:crypto';
 import path from 'node:path';
+import fs from 'node:fs';
 import { MODELOS, usoDelTrabajo, resumirUso } from './claude.js';
+import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente } from './isi/kit.js';
+import { escribirEscenas, revisarEscenas, htmlDeEscena } from './isi/escenas.js';
+import { sintetizar, primerasPalabras } from './isi/voz.js';
 
 export const ISI = {
   nombre: 'Isi te cuenta',
@@ -128,7 +132,7 @@ export async function narrar(o) {
   return { ...r, segundos: Math.round((Date.now() - t0) / 1000), etapas, costo_usd: costo.total_usd };
 }
 
-async function narrarSinMedir({ projectId, publico, acm, estudio, claude, buscar = async () => [], dir, publicUrl, log = () => {}, intentos = 4, etapa = () => {} }) {
+async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetizar, render, buscar = async () => [], dir, publicUrl, log = () => {}, intentos = 3, etapa = () => {} }) {
   const ctx = await acm.narrador(projectId);
   const conocidas = new Set(ctx.fichas.map((f) => String(f.fuente || '').trim()));
   // 1) investigar: noticias nuevas (las que ya están cargadas no se vuelven a leer)
@@ -147,36 +151,143 @@ async function narrarSinMedir({ projectId, publico, acm, estudio, claude, buscar
   }
   etapa('fichas');
   const fichas = [...nuevas, ...ctx.fichas];
-  // 2) guion: el mejor tema todavía no contado, validado contra las reglas del Estudio
-  const catalogo = catalogoIsi(await estudio.bloques());
+  // 2) guion: el mejor tema todavía no contado, en escenas (lo que dice Isi, dónde está y qué se ve)
   const usados = ctx.usados.map((u) => `- ${u.tema || u.titulo} (${String(u.fecha || '').slice(0, 10)})`).join('\n') || '(ninguno todavía)';
-  const base = `Fichas de investigación (las más nuevas primero):\n${fichas.slice(0, 80).map(resumenFicha).join('\n')}\n\nTemas que Isi ya contó (no repetir):\n${usados}\n\nEscenas disponibles (usá solo estas, con datos que cumplan su esquema):\n${catalogo}`;
-  const system = `${LINEA_EDITORIAL}\n\nTu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía no contó y escribir un reel de 35 a 55 segundos.
-Estructura: abre con un gancho (pregunta_gancho o entrada_con_dato) que nombra San Isidro; después Isi se presenta corto («Soy Isi y te lo cuento») dentro de la locución de la segunda escena; 3 a 5 escenas con los datos (cifra_animada para un número, comparacion para «Con Posse» vs «Ahora», grafico_barras si hay varias cifras comparables, beneficios para enumerar); cierra con cierre_cta (titulo corto, boton «Seguí a Isi», contacto «@isitecuenta»).
-Cada escena lleva en datos.fuente o datos.contexto (si su esquema lo tiene) el medio del dato. Cada locución NO pasa el «locucion_max_caracteres» de su escena (contá los caracteres: si no entra, partila en dos escenas distintas). Las locuciones son frases cortas y naturales, para decir en voz alta; los números escritos como se dicen. Sin emojis.`;
+  const base = `Fichas de investigación (las más nuevas primero):\n${fichas.slice(0, 80).map(resumenFicha).join('\n')}\n\nTemas que Isi ya contó (no repetir):\n${usados}`;
   let g, errores = [];
   for (let i = 0; i < intentos; i++) {
-    g = await claude.estructurado({ modelo: MODELOS.analista, maxTokens: 8000, herramienta: HERRAMIENTA_GUION, system,
-      usuario: errores.length ? `${base}\n\nTu guion anterior:\n${JSON.stringify(g)}\n\nEl Estudio lo rechazó por esto; corregilo sin cambiar el tema:\n${errores.map((e) => `- ${e.ruta}: ${e.mensaje}`).join('\n')}` : base });
-    const v = await estudio.validar(guionParaEstudio(g));
-    if (v.valido) { errores = []; break; }
-    errores = v.errores || [{ ruta: '(guion)', mensaje: 'inválido' }];
-    log(`[narrador] guion rechazado (${i + 1}): ${errores.map((e) => e.mensaje).join(' | ').slice(0, 400)}`);
+    g = await claude.estructurado({ modelo: MODELOS.analista, maxTokens: 8000, herramienta: HERRAMIENTA_GUION_ISI, system: SYSTEM_GUION,
+      usuario: errores.length ? `${base}\n\nTu guion anterior:\n${JSON.stringify(g)}\n\nNo cumple esto; corregilo sin cambiar el tema:\n${errores.map((e) => `- ${e}`).join('\n')}` : base });
+    errores = revisarGuion(g);
+    if (!errores.length) break;
+    log(`[narrador] guion rechazado (${i + 1}): ${errores.join(' | ').slice(0, 400)}`);
   }
-  if (errores.length) throw new Error(`El guion no pasó las reglas del Estudio: ${errores.map((e) => `${e.ruta}: ${e.mensaje}`).join('; ').slice(0, 600)}`);
+  if (errores.length) throw new Error(`El guion no cumple las reglas: ${errores.join('; ').slice(0, 600)}`);
   log(`[narrador] tema: ${g.tema}`); etapa('guion');
-  // 3) el video
-  const res = await estudio.pieza(guionParaEstudio(g));
-  const video = res.archivos.find((a) => /\.mp4$/i.test(a.nombre || a.url || ''));
-  if (!video) throw new Error('El Estudio terminó sin video');
+  // 3) la voz, con el momento de cada palabra
+  const { wav, palabras } = await voz(g.escenas.map((e) => e.texto).join(' '));
+  if (palabras.length < 10) throw new Error('Azure devolvió la voz sin los tiempos de las palabras');
+  const finVoz = palabras.at(-1).hasta;
+  const primeras = primerasPalabras(g.escenas, palabras);
+  const tramos = tiemposDeEscenas(g.escenas.map((e, k) => ({ id: e.id, desde_palabra: primeras[k] })), palabras, finVoz);
+  etapa('voz');
+  // 4) las escenas (la IA) + el kit, y el render; si HyperFrames falla, una corrección con el registro
+  let esc, problemas = [], res;
+  for (let i = 0; i < 3; i++) {
+    esc = await escribirEscenas({ claude, guion: g, tramos, palabras, primeras, errores: problemas, anterior: esc });
+    problemas = revisarEscenas(esc, g.escenas.map((e) => e.id));
+    if (problemas.length) { log(`[narrador] escenas con problemas (${i + 1}): ${problemas.join(' | ').slice(0, 400)}`); continue; }
+    etapa(`escenas${i + 1}`);
+    try {
+      res = await render.armar(proyectoIsi({ guion: g, escenas: esc, tramos, palabras, wav, finVoz }));
+      break;
+    } catch (e) {
+      problemas = [`HyperFrames no pudo armar el video: ${String(e.message).slice(0, 3000)}`];
+      log(`[narrador] render falló (${i + 1}): ${String(e.message).slice(0, 300)}`);
+    }
+  }
+  if (!res) throw new Error(`No se pudo armar el video de Isi: ${problemas.join('; ').slice(0, 600)}`);
   const id = crypto.randomUUID();
-  const archivo = await estudio.descargar(video.url, path.join(dir, `${id}.mp4`)); etapa('video');
-  // 4) a ACM, para aprobar
+  const archivo = await render.descargar(res.id, path.join(dir, `${id}.mp4`)); etapa('video');
+  // 5) a ACM, para aprobar
   const reel = await acm.narrado({
     project_id: projectId, edicion_id: id, publico, title: `Isi · ${g.titulo}`.slice(0, 200), caption: g.caption, hashtags: g.hashtags,
-    file_url: `${String(publicUrl || '').replace(/\/+$/, '')}/entregas/${path.basename(archivo)}`, duration: res.metadatos?.duracion_s,
-    moment: { tema: g.tema, fuentes: g.fuentes, guion: g.bloques.map((b) => ({ tipo: b.tipo, locucion: b.locucion })), fichas_nuevas: nuevas.length },
+    file_url: `${String(publicUrl || '').replace(/\/+$/, '')}/entregas/${path.basename(archivo)}`, duration: tramos.at(-1).fin,
+    moment: { tema: g.tema, fuentes: g.fuentes, guion: g.escenas.map((e) => ({ id: e.id, isi: e.isi, texto: e.texto })), fichas_nuevas: nuevas.length },
   });
   log(`[narrador] listo: reel ${reel?.id}`);
   return { reel_id: reel?.id, tema: g.tema, fichas_nuevas: nuevas.length };
+}
+
+export const HERRAMIENTA_GUION_ISI = {
+  name: 'guion_isi',
+  description: 'El guion del video de Isi en escenas: lo que dice, dónde está Isi y qué se ve',
+  input_schema: {
+    type: 'object', additionalProperties: false, required: ['tema', 'titulo', 'caption', 'hashtags', 'fuentes', 'escenas'],
+    properties: {
+      tema: { type: 'string', description: 'El tema en una frase (para no repetirlo en otro video)' },
+      titulo: { type: 'string', description: 'Título interno corto del video' },
+      caption: { type: 'string', description: 'Texto de la publicación: 2 a 4 oraciones con la voz de Isi, una pregunta a los vecinos y al final «Fuente: …» con el medio de cada dato' },
+      hashtags: { type: 'array', items: { type: 'string' }, description: '3 a 5 hashtags sin #, ej. SanIsidro' },
+      fuentes: { type: 'array', items: { type: 'string' }, description: 'Los links de las fichas usadas' },
+      escenas: {
+        type: 'array', description: '7 a 9 escenas, en orden: s1, s2, …',
+        items: {
+          type: 'object', additionalProperties: false, required: ['id', 'texto', 'isi', 'idea_visual'],
+          properties: {
+            id: { type: 'string', description: 's1, s2, s3…' },
+            texto: { type: 'string', description: 'Lo que dice Isi en esta escena (1 o 2 frases cortas, 40 a 120 caracteres), para decir en voz alta' },
+            isi: { type: 'string', enum: ['grande', 'chica'], description: 'grande: presentación, opinión o pregunta (Isi al centro); chica: escenas con datos o dibujos grandes' },
+            idea_visual: { type: 'string', description: 'Qué se ve: el dibujo protagonista (ej. un colectivo que se frena y echa humo, un billete que se estira, un calendario que pasa hojas) y cómo se anima con las palabras' },
+          },
+        },
+      },
+    },
+  },
+};
+
+export const SYSTEM_GUION = `${LINEA_EDITORIAL}
+
+Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía no contó y escribir un reel de 30 a 45 segundos, como una historia corta:
+- s1 (gancho, Isi todavía no aparece): una pregunta o un dato que pica, nombrando San Isidro. Ej.: «¿Por qué San Isidro se quedó sin la 707?».
+- s2: «Soy Isi y te lo explico en un minuto» (o una variante corta), Isi grande.
+- s3 a s6: el tema contado paso a paso, un dato por escena, cada uno con un dibujo protagonista que se anima. Incluí el contraste «Con Posse… / Ahora…» SOLO si hay un dato real de los dos lados sobre EL MISMO tema; si no, contá bien un solo lado. Un solo tema por video: no mezcles temas que no tienen que ver.
+- Penúltima: «Si querés entender San Isidro sin vueltas, seguime» (o variante), Isi grande.
+- Última: pregunta a los vecinos que invite a comentar, Isi grande.
+Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 380 a 620 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
+
+export function revisarGuion(g) {
+  const e = [], es = Array.isArray(g?.escenas) ? g.escenas : [];
+  if (es.length < 6 || es.length > 10) e.push(`Tiene ${es.length} escenas: tienen que ser de 7 a 9.`);
+  es.forEach((x, i) => {
+    if (x.id !== `s${i + 1}`) e.push(`La escena ${i + 1} tiene que llamarse s${i + 1} (dice «${x.id}»).`);
+    const n = String(x.texto || '').length;
+    if (n < 15 || n > 170) e.push(`${x.id}: el texto tiene ${n} caracteres (tiene que estar entre 15 y 170).`);
+  });
+  const total = es.reduce((a, x) => a + String(x.texto || '').length, 0);
+  if (total < 330 || total > 700) e.push(`Entre todas las escenas dice ${total} caracteres: tienen que ser entre 380 y 620.`);
+  for (let i = 2; i < es.length; i++) if (es[i].isi === es[i - 1].isi && es[i].isi === es[i - 2].isi) { e.push(`Isi está «${es[i].isi}» en tres escenas seguidas (${es[i - 2].id}-${es[i].id}): alterná.`); break; }
+  if (!Array.isArray(g?.fuentes) || !g.fuentes.length) e.push('Faltan las fuentes.');
+  return e;
+}
+
+// los archivos del proyecto HyperFrames (ruta → contenido), listos para el render
+export function proyectoIsi({ guion, escenas, tramos, palabras, wav, finVoz }) {
+  const total = tramos.at(-1).fin;
+  const porId = new Map(escenas.escenas.map((e) => [e.id, e]));
+  const modos = guion.escenas.map((e, i) => (i === 0 ? 'grande' : e.isi));
+  const files = {
+    'index.html': indexHtml({ tramos, total, finVoz }),
+    'hyperframes.json': JSON.stringify({ paths: { blocks: 'compositions', assets: 'assets' } }),
+    'compositions/isi.html': isiHtml({ tramos, modos, gestos: escenas.gestos || [], boca: envolvente(wav).valores, total }),
+    'compositions/subtitulos.html': subtitulosHtml(palabras, finVoz),
+    'compositions/cortes.html': cortesHtml(tramos),
+    'assets/audio/voz.wav': wav,
+    'assets/fonts/BootzyTM.ttf': fs.readFileSync(new URL('./isi/kit/fonts/BootzyTM.ttf', import.meta.url)),
+    'assets/gsap.min.js': fs.readFileSync(new URL('./node_modules/gsap/dist/gsap.min.js', import.meta.url)),
+  };
+  for (const t of tramos) files[`compositions/${t.id}.html`] = htmlDeEscena({ ...porId.get(t.id), id: t.id });
+  return files;
+}
+
+// cliente del servicio de render (isi-render): manda el proyecto y baja el video
+export function crearRender({ url = process.env.ISI_RENDER_URL, token = process.env.ISI_RENDER_TOKEN, fetchFn = fetch } = {}) {
+  const base = String(url || '').replace(/\/+$/, '');
+  const h = { authorization: `Bearer ${token || ''}` };
+  return {
+    async armar(files) {
+      if (!base) throw new Error('Falta ISI_RENDER_URL: el editor no sabe dónde armar los videos de Isi');
+      const body = JSON.stringify({ files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString('base64')])) });
+      const r = await fetchFn(`${base}/render`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(40 * 60e3) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`${j.error || r.status}${j.log ? `\n${j.log}` : ''}${j.check ? `\nCHECK:\n${j.check}` : ''}`);
+      return j;
+    },
+    async descargar(id, destino) {
+      const r = await fetchFn(`${base}/videos/${id}.mp4`, { headers: h, signal: AbortSignal.timeout(10 * 60e3) });
+      if (!r.ok) throw new Error(`No pude bajar el video armado: ${r.status}`);
+      fs.writeFileSync(destino, Buffer.from(await r.arrayBuffer()));
+      return destino;
+    },
+  };
 }

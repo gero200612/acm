@@ -66,9 +66,12 @@ export function crearClaude({ apiKey = process.env.ANTHROPIC_API_KEY, sdk } = {}
         messages: [{ role: 'user', content: usuario }],
         output_config: { effort: esfuerzo, format: { type: 'json_schema', schema: esquemaParaSalida(herramienta.input_schema) } },
       };
+      // respuestas largas (las escenas de Isi): por streaming, que el SDK no acepta topes grandes sin él
+      const largo = pedido.max_tokens > 20000;
       const r = CON_RESPALDO.test(modelo)
-        ? await cliente.beta.messages.create({ ...pedido, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
-        : await cliente.messages.create(pedido);
+        ? (largo ? await cliente.beta.messages.stream({ ...pedido, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }).finalMessage()
+          : await cliente.beta.messages.create({ ...pedido, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }))
+        : largo ? await cliente.messages.stream(pedido).finalMessage() : await cliente.messages.create(pedido);
       // tokens de esta llamada, para quien quiera sumarlos (el costo de mirar por crudo)
       if (typeof uso === 'function') uso({ modelo, entrada: r.usage?.input_tokens ?? 0, salida: r.usage?.output_tokens ?? 0 });
       // y al registro del trabajo en curso, con el modelo que respondió de verdad (si hubo respaldo, otro)

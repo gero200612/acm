@@ -1,0 +1,60 @@
+<template>
+  <style>
+@font-face { font-family: 'Bootzy'; src: url('assets/fonts/BootzyTM.ttf'); }
+#root { position: absolute; inset: 0; overflow: hidden; font-family: 'Montserrat', sans-serif; }
+.bg-azul { position: absolute; inset: 0; background: #184571; }
+.bg-azul::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 26px, transparent 26px 120px); }
+.bg-crema { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, #FFFFFF 0%, #F4F1E6 55%, #E6E1D0 100%); }
+.bg-crema::after { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(24,69,113,0.10) 2px, transparent 2.5px); background-size: 54px 54px; }
+.titulo { position: absolute; left: 0; right: 0; text-align: center; font-family: 'Bootzy', sans-serif; letter-spacing: 0.05em; line-height: 1.0; }
+.chip { display: inline-block; font-family: 'Bootzy', sans-serif; letter-spacing: 0.05em; padding: 10px 24px 6px; border-radius: 12px; border: 5px solid #10273F; box-shadow: 6px 6px 0 #10273F; }
+.centro { position: absolute; left: 0; right: 0; text-align: center; }
+
+
+  </style>
+  <div id="root" data-composition-id="s3" data-width="1080" data-height="1920" data-layout-allow-overlap>
+    <div class="bg-crema"></div>
+
+    <div class="titulo" id="s3-t" style="top:330px; font-size:170px; color:#184571;">LA 707</div>
+    <div class="centro" style="top:510px;"><span class="chip" id="s3-c1" style="font-size:54px; background:#fff; color:#184571;">LÍNEA DE COLECTIVOS</span></div>
+    <div class="casa" id="s3-k0" style="position:absolute; left:60px; top:770px;"><svg viewBox="0 0 80 80" width="70"><g stroke="#10273F" stroke-width="5" stroke-linejoin="round"><path d="M8 40 L40 10 L72 40 Z" fill="#184571"/><rect x="16" y="40" width="48" height="34" fill="#fff"/><rect x="34" y="52" width="12" height="22" fill="#184571"/></g></svg></div><div class="casa" id="s3-k1" style="position:absolute; left:300px; top:785px;"><svg viewBox="0 0 80 80" width="70"><g stroke="#10273F" stroke-width="5" stroke-linejoin="round"><path d="M8 40 L40 10 L72 40 Z" fill="#B6CD5C"/><rect x="16" y="40" width="48" height="34" fill="#fff"/><rect x="34" y="52" width="12" height="22" fill="#B6CD5C"/></g></svg></div><div class="casa" id="s3-k2" style="position:absolute; left:540px; top:770px;"><svg viewBox="0 0 80 80" width="70"><g stroke="#10273F" stroke-width="5" stroke-linejoin="round"><path d="M8 40 L40 10 L72 40 Z" fill="#184571"/><rect x="16" y="40" width="48" height="34" fill="#fff"/><rect x="34" y="52" width="12" height="22" fill="#184571"/></g></svg></div><div class="casa" id="s3-k3" style="position:absolute; left:780px; top:785px;"><svg viewBox="0 0 80 80" width="70"><g stroke="#10273F" stroke-width="5" stroke-linejoin="round"><path d="M8 40 L40 10 L72 40 Z" fill="#B6CD5C"/><rect x="16" y="40" width="48" height="34" fill="#fff"/><rect x="34" y="52" width="12" height="22" fill="#B6CD5C"/></g></svg></div>
+    <div id="s3-calle" style="position:absolute; left:0; right:0; top:875px; height:16px; background:#10273F; opacity:0.85;"></div>
+    <svg id="s3-ruta" viewBox="0 0 1080 40" width="1080" style="position:absolute; left:0; top:863px;"><path id="s3-rl" d="M 40 20 L 1040 20" stroke="#B6CD5C" stroke-width="12" stroke-linecap="round" fill="none"/>
+      <g stroke="#10273F" stroke-width="5"><circle class="s3-p" cx="95" cy="20" r="15" fill="#fff"/><circle class="s3-p" cx="335" cy="20" r="15" fill="#fff"/><circle class="s3-p" cx="575" cy="20" r="15" fill="#fff"/><circle class="s3-p" cx="815" cy="20" r="15" fill="#fff"/><circle class="s3-p" cx="1000" cy="20" r="15" fill="#fff"/></g></svg>
+    <div id="s3-bus" style="position:absolute; left:60px; top:660px;"><svg viewBox="0 0 440 230" width="420" xmlns="http://www.w3.org/2000/svg">
+  <g stroke="#10273F" stroke-width="6" stroke-linejoin="round">
+    <rect x="10" y="20" width="410" height="160" rx="28" fill="#FFFFFF"/>
+    <rect x="10" y="118" width="410" height="26" fill="#B6CD5C"/>
+    <rect x="40" y="44" width="70" height="56" rx="8" fill="#9EC3E6"/><rect x="122" y="44" width="70" height="56" rx="8" fill="#9EC3E6"/>
+    <rect x="204" y="44" width="70" height="56" rx="8" fill="#9EC3E6"/><rect x="286" y="44" width="54" height="56" rx="8" fill="#9EC3E6"/>
+    <rect x="352" y="40" width="52" height="96" rx="8" fill="#9EC3E6"/>
+    <rect x="300" y="0" width="110" height="40" rx="8" fill="#B6CD5C"/>
+    <g class="rueda"><circle cx="105" cy="186" r="30" fill="#2B3440"/><circle cx="105" cy="186" r="11" fill="#D9D9D9"/><rect x="101" y="160" width="8" height="14" fill="#D9D9D9" stroke="none"/></g>
+    <g class="rueda"><circle cx="330" cy="186" r="30" fill="#2B3440"/><circle cx="330" cy="186" r="11" fill="#D9D9D9"/><rect x="326" y="160" width="8" height="14" fill="#D9D9D9" stroke="none"/></g>
+  </g>
+  <text x="355" y="31" text-anchor="middle" font-family="Bootzy" font-size="34" letter-spacing="2" fill="#10273F">707</text>
+</svg></div>
+    <div id="s3-c2" style="position:absolute; left:90px; top:960px;"><span class="chip" style="font-size:54px; background:#B6CD5C; color:#10273F;">DEL MUNICIPIO</span></div>
+
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo('#s3-t', { y: -60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'power3.out' }, 0.05);
+    tl.fromTo('#s3-calle', { scaleX: 0 }, { scaleX: 1, transformOrigin: '0% 50%', duration: 0.5, ease: 'power2.out' }, 0);
+    tl.fromTo('.casa', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, stagger: 0.08, ease: 'back.out(2)' }, 0.15);
+    tl.fromTo('#s3-bus', { x: -700 }, { x: 0, duration: 1.0, ease: 'power2.out' }, 0.2);
+    tl.fromTo('#s3-bus .rueda:nth-of-type(1)', { rotation: 0 }, { rotation: 1080, svgOrigin: '105 186', duration: 1.00, ease: 'power2.out' }, 0.20);
+    tl.fromTo('#s3-bus .rueda:nth-of-type(2)', { rotation: 0 }, { rotation: 1080, svgOrigin: '330 186', duration: 1.00, ease: 'power2.out' }, 0.20);
+    tl.fromTo('#s3-c1', { scale: 0, rotation: -6 }, { scale: 1, rotation: -2, duration: 0.35, ease: 'back.out(2.4)' }, 1.34);
+    // «de colectivos»: el colectivo recorre la calle y va dejando la línea verde con sus paradas
+    tl.fromTo('#s3-rl', { attr: { d: 'M 40 20 L 41 20' } }, { attr: { d: 'M 40 20 L 1040 20' }, duration: 1.4, ease: 'power1.inOut' }, 1.74);
+    tl.fromTo('.s3-p', { scale: 0, transformOrigin: '50% 50%' }, { scale: 1, duration: 0.2, stagger: 0.27, ease: 'back.out(3)' }, 1.84);
+    tl.to('#s3-bus', { x: 520, duration: 1.4, ease: 'power1.inOut' }, 1.74);
+    tl.fromTo('#s3-bus .rueda:nth-of-type(1)', { rotation: 0 }, { rotation: 1440, svgOrigin: '105 186', duration: 1.40, ease: 'power2.out' }, 1.74);
+    tl.fromTo('#s3-bus .rueda:nth-of-type(2)', { rotation: 0 }, { rotation: 1440, svgOrigin: '330 186', duration: 1.40, ease: 'power2.out' }, 1.74);
+    tl.fromTo('#s3-c2', { scale: 0, rotation: 6 }, { scale: 1, rotation: 2, duration: 0.35, ease: 'back.out(2.4)' }, 2.42);
+
+    window.__timelines["s3"] = tl;
+  </script>
+</template>

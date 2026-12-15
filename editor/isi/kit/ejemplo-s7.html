@@ -1,0 +1,59 @@
+<template>
+  <style>
+@font-face { font-family: 'Bootzy'; src: url('assets/fonts/BootzyTM.ttf'); }
+#root { position: absolute; inset: 0; overflow: hidden; font-family: 'Montserrat', sans-serif; }
+.bg-azul { position: absolute; inset: 0; background: #184571; }
+.bg-azul::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 26px, transparent 26px 120px); }
+.bg-crema { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, #FFFFFF 0%, #F4F1E6 55%, #E6E1D0 100%); }
+.bg-crema::after { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(24,69,113,0.10) 2px, transparent 2.5px); background-size: 54px 54px; }
+.titulo { position: absolute; left: 0; right: 0; text-align: center; font-family: 'Bootzy', sans-serif; letter-spacing: 0.05em; line-height: 1.0; }
+.chip { display: inline-block; font-family: 'Bootzy', sans-serif; letter-spacing: 0.05em; padding: 10px 24px 6px; border-radius: 12px; border: 5px solid #10273F; box-shadow: 6px 6px 0 #10273F; }
+.centro { position: absolute; left: 0; right: 0; text-align: center; }
+
+
+  </style>
+  <div id="root" data-composition-id="s7" data-width="1080" data-height="1920" data-layout-allow-overlap>
+    <div class="bg-crema"></div>
+
+    <div class="centro" style="top:330px;"><span class="chip" id="s7-t" style="font-size:66px; background:#184571; color:#fff;">LA PROPUESTA</span></div>
+    <svg id="s7-map" viewBox="0 0 1080 1300" width="1080" style="position:absolute; left:0; top:300px;">
+      <path id="s7-707" d="M 100 760 C 260 700, 300 560, 520 560 S 820 400, 990 380" fill="none" stroke="#9AA6B2" stroke-width="22" stroke-linecap="round" stroke-dasharray="40 30"/>
+      <path id="s7-la" style="opacity:0" d="M 100 760 C 260 700, 300 560, 520 560 S 820 400, 990 380" fill="none" stroke="#184571" stroke-width="22" stroke-linecap="round" transform="translate(-26,-34)"/>
+      <path id="s7-lb" style="opacity:0" d="M 100 760 C 260 700, 300 560, 520 560 S 820 400, 990 380" fill="none" stroke="#B6CD5C" stroke-width="22" stroke-linecap="round" transform="translate(26,34)"/>
+      <g id="s7-paradas" stroke="#10273F" stroke-width="6"><circle cx="100" cy="760" r="24" fill="#fff"/><circle cx="288" cy="638" r="24" fill="#fff"/><circle cx="520" cy="560" r="24" fill="#fff"/><circle cx="774" cy="478" r="24" fill="#fff"/><circle cx="990" cy="380" r="24" fill="#fff"/></g>
+      <g id="s7-mini" style="opacity:0"><rect x="-38" y="-24" width="76" height="48" rx="12" fill="#fff" stroke="#10273F" stroke-width="6"/><rect x="-38" y="2" width="76" height="10" fill="#B6CD5C" stroke="none"/></g>
+    </svg>
+    <div id="s7-l707" class="centro" style="top:470px;"><span class="chip" style="font-size:44px; background:#fff; color:#6F7C88;">707 · SIN SERVICIO</span></div>
+    <div id="s7-lotras" style="position:absolute; left:120px; top:650px;"><span class="chip" style="font-size:38px; background:#B6CD5C; color:#10273F;">LÍNEAS QUE YA PASAN</span></div>
+    <div class="centro" style="top:470px;"><span class="chip" id="s7-tr" style="font-size:48px; background:#fff; color:#184571;">MIENTRAS TANTO</span></div>
+
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo('#s7-t', { scale: 0, rotation: -6 }, { scale: 1, rotation: -2, duration: 0.35, ease: 'back.out(2.4)' }, 0.05);
+    tl.fromTo('#s7-707', { opacity: 0 }, { opacity: 1, duration: 0.4 }, 0.3);
+    tl.fromTo('#s7-paradas circle', { scale: 0, transformOrigin: '50% 50%' }, { scale: 1, duration: 0.25, stagger: 0.08, ease: 'back.out(2)' }, 0.4);
+    tl.fromTo('#s7-l707', { opacity: 0, y: -20 }, { opacity: 1, y: 0, duration: 0.3 }, 0.7);
+    const L = document.querySelector('#s7-la').getTotalLength();
+    tl.set(['#s7-la', '#s7-lb'], { opacity: 1 }, 1.92);
+    tl.fromTo(['#s7-la', '#s7-lb'], { strokeDasharray: L, strokeDashoffset: L }, { strokeDashoffset: 0, duration: 1.1, ease: 'power2.inOut', stagger: 0.18 }, 1.92);
+    tl.fromTo('#s7-lotras', { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.3 }, 2.62);
+    // «tomen esos recorridos»: se suben a la ruta de la 707 y las paradas vuelven a tener servicio
+    tl.to('#s7-la', { attr: { transform: 'translate(-9,-12)' }, duration: 0.6, ease: 'power3.inOut' }, 3.52);
+    tl.to('#s7-lb', { attr: { transform: 'translate(9,12)' }, duration: 0.6, ease: 'power3.inOut' }, 3.58);
+    tl.to('#s7-707', { opacity: 0.25, duration: 0.4 }, 3.62);
+    tl.to('#s7-l707', { opacity: 0, duration: 0.25 }, 3.52);
+    tl.to('#s7-paradas circle', { fill: '#B6CD5C', duration: 0.2, stagger: 0.12 }, 4.10);
+    tl.fromTo('#s7-paradas circle', { scale: 1 }, { scale: 1.3, duration: 0.12, stagger: 0.12, yoyo: true, repeat: 1 }, 4.10);
+    // un colectivo vuelve a recorrer la ruta
+    const ruta = document.querySelector('#s7-707'), RL = ruta.getTotalLength(), mini = { p: 0 };
+    const ponerMini = () => { const a = ruta.getPointAtLength(mini.p * RL), b = ruta.getPointAtLength(Math.min(RL, mini.p * RL + 2)); document.querySelector('#s7-mini').setAttribute('transform', `translate(${a.x},${a.y}) rotate(${Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI})`); };
+    tl.set('#s7-mini', { opacity: 1 }, 4.50);
+    tl.fromTo(mini, { p: 0 }, { p: 1, duration: 1.6, ease: 'power1.inOut', onUpdate: ponerMini }, 4.50);
+    ponerMini();
+    tl.fromTo('#s7-tr', { scale: 0, rotation: 6 }, { scale: 1, rotation: 2, duration: 0.35, ease: 'back.out(2.4)' }, 4.72);
+
+    window.__timelines["s7"] = tl;
+  </script>
+</template>

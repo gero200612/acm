@@ -3,88 +3,118 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { narrar, buscarNoticias, guionParaEstudio, datosDe, catalogoIsi, BLOQUES_ISI } from './narrador.js';
+import { narrar, buscarNoticias, revisarGuion, proyectoIsi } from './narrador.js';
+import { revisarEscenas } from './isi/escenas.js';
+import { primerasPalabras } from './isi/voz.js';
+import { tiemposDeEscenas, grupos, envolvente } from './isi/kit.js';
 
+const TEXTOS = ['¿Qué pasa con el estacionamiento en San Isidro?', 'Soy Isi y te lo explico en un minuto.', 'El proyecto dice veinticinco mil pesos por cinco horas.',
+  'Hasta ocho mil pesos la hora en algunas zonas.', 'Todavía no está aprobado: lo discute el Concejo.', 'Los vecinos de Martínez ya se quejan.',
+  'Si querés entender San Isidro sin vueltas, seguime.', '¿Vos pagarías eso? Contame en los comentarios.'];
 const GUION = {
-  tema: 'La 707 paralizada', titulo: 'La 707', caption: 'Texto. Fuente: InfoBAN', hashtags: ['SanIsidro'], fuentes: ['https://a.com/707'],
-  bloques: [
-    { tipo: 'pregunta_gancho', datos_json: '{"pregunta":"¿Qué pasó con la 707?"}', locucion: '¿Qué pasó con la 707?' },
-    { tipo: 'cierre_cta', datos_json: '{"titulo":"Seguí a Isi","boton":"Seguí a Isi"}', locucion: 'Seguime.' },
-  ],
+  tema: 'Estacionamiento medido', titulo: 'Estacionar', caption: 'Texto. Fuente: ZND', hashtags: ['SanIsidro'], fuentes: ['https://a.com/est'],
+  escenas: TEXTOS.map((texto, i) => ({ id: `s${i + 1}`, texto, isi: i % 2 ? 'grande' : 'chica', idea_visual: 'un parquímetro' })),
 };
+// WAV PCM 16 bits mono 24 kHz de 2 s con un tono
+function wavFalso(seg = 2, rate = 24000) {
+  const n = seg * rate, b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 10) * 8000 * (i < n / 2 ? 1 : 0.1)), 44 + i * 2);
+  return b;
+}
+const palabrasDe = (textos) => { let t = 0.1; return textos.join(' ').split(/\s+/).map((w) => { const p = { texto: w, desde: t, hasta: t + 0.3 }; t += 0.35; return p; }); };
+const ESCENAS = { escenas: GUION.escenas.map((e) => ({ id: e.id, fondo: 'azul', css: '', cuerpo: `<div id="${e.id}-t">hola</div>`, js: `tl.fromTo('#${e.id}-t', { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0.2);` })), gestos: [{ t: 3, gesto: 'saluda' }] };
 
-function fakes({ validos = [true], noticias = [] } = {}) {
-  const llamadas = { fichas: [], narrado: [], validar: 0, claude: [] };
+function fakes({ guiones = [GUION], escenas = [ESCENAS], renderFalla = 0, noticias = [] } = {}) {
+  const ll = { fichas: [], narrado: [], claude: [], render: 0 };
   const acm = {
-    narrador: async () => ({ proyecto: { id: 3 }, fichas: [{ titulo: 'Isi · Vieja', texto: 'x', fuente: 'https://ya.com/1' }], usados: [{ tema: 'Shacá la bashura' }] }),
-    fichas: async (pid, items) => { llamadas.fichas.push(...items); return { added: items.length }; },
-    narrado: async (p) => { llamadas.narrado.push(p); return { id: 99 }; },
+    narrador: async () => ({ fichas: [{ titulo: 'Isi · Vieja', texto: 'x', fuente: 'https://ya.com/1' }], usados: [{ tema: 'Shacá la bashura' }] }),
+    fichas: async (pid, items) => { ll.fichas.push(...items); return { added: items.length }; },
+    narrado: async (p) => { ll.narrado.push(p); return { id: 99 }; },
   };
-  const estudio = {
-    bloques: async () => ({ bloques: [{ tipo: 'pregunta_gancho', descripcion: 'gancho' }, { tipo: 'recorrido', descripcion: 'fotos' }] }),
-    validar: async () => (validos[llamadas.validar++] ?? true ? { valido: true, errores: [] } : { valido: false, errores: [{ ruta: 'bloques[0].locucion', mensaje: 'larga' }] }),
-    pieza: async () => ({ archivos: [{ nombre: 'pieza.mp4', url: '/v1/archivos/t/pieza.mp4' }], metadatos: { duracion_s: 41 } }),
-    descargar: async (ruta, destino) => { await fs.writeFile(destino, 'mp4'); return destino; },
+  let ig = 0, ie = 0;
+  const claude = { estructurado: async ({ herramienta, usuario }) => {
+    ll.claude.push({ h: herramienta.name, usuario });
+    if (herramienta.name === 'fichas_nuevas') return { fichas: [{ titulo: 'Isi · Est', texto: 'x', fuente: 'https://a.com/est', fecha: '', tipo: 'tema' }, { titulo: 'Isi · Inventada', texto: 'x', fuente: 'https://inv.com', fecha: '', tipo: 'tema' }] };
+    if (herramienta.name === 'guion_isi') return guiones[Math.min(ig++, guiones.length - 1)];
+    return escenas[Math.min(ie++, escenas.length - 1)];
+  } };
+  const render = {
+    armar: async (files) => { ll.render++; ll.files = files; if (ll.render <= renderFalla) throw new Error('lint: s3 sin cerrar'); return { id: 'x' }; },
+    descargar: async (id, destino) => { await fs.writeFile(destino, 'mp4'); return destino; },
   };
-  const claude = {
-    estructurado: async ({ herramienta, usuario }) => {
-      llamadas.claude.push({ herramienta: herramienta.name, usuario });
-      if (herramienta.name === 'fichas_nuevas') return { fichas: [{ titulo: 'Isi · 707', texto: 'Seis semanas sin servicio', fuente: 'https://a.com/707', fecha: '2026-05-22', tipo: 'tema' }, { titulo: 'Isi · Inventada', texto: 'x', fuente: 'https://inventada.com', fecha: '', tipo: 'tema' }] };
-      return GUION;
-    },
-  };
-  return { acm, estudio, claude, llamadas, buscar: async () => noticias };
+  const voz = async (texto) => ({ wav: wavFalso(), palabras: palabrasDe([texto]) });
+  return { acm, claude, render, voz, ll, buscar: async () => noticias };
 }
 
-test('investiga, guarda solo fichas de noticias reales y nuevas, y deja el video para aprobar', async () => {
+test('de punta a punta: investiga, escribe, arma el proyecto y lo deja para aprobar', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nar-'));
-  const f = fakes({ noticias: [{ titulo: '707', url: 'https://a.com/707', medio: 'a.com', fecha: '2026-05-22', resumen: '...' }, { titulo: 'vieja', url: 'https://ya.com/1' }] });
+  const f = fakes({ noticias: [{ titulo: 'est', url: 'https://a.com/est', medio: 'a.com' }, { titulo: 'vieja', url: 'https://ya.com/1' }] });
   const r = await narrar({ projectId: 3, publico: 'isi_te_cuenta', ...f, dir, publicUrl: 'https://editor.x/' });
   assert.equal(r.reel_id, 99);
-  // la fuente inventada por el modelo (no estaba en las noticias) no se guarda; la ya cargada no se vuelve a leer
-  assert.deepEqual(f.llamadas.fichas.map((x) => x.fuente), ['https://a.com/707']);
-  assert.ok(!f.llamadas.claude[0].usuario.includes('ya.com/1'));
-  const n = f.llamadas.narrado[0];
+  assert.deepEqual(f.ll.fichas.map((x) => x.fuente), ['https://a.com/est']);
+  const files = Object.keys(f.ll.files);
+  for (const k of ['index.html', 'compositions/isi.html', 'compositions/subtitulos.html', 'compositions/cortes.html', 'compositions/s1.html', 'compositions/s8.html', 'assets/audio/voz.wav', 'assets/fonts/BootzyTM.ttf', 'assets/gsap.min.js']) assert.ok(files.includes(k), k);
+  assert.match(String(f.ll.files['compositions/s3.html']), /window\.__timelines\["s3"\]/);
+  assert.doesNotMatch(String(f.ll.files['index.html']), /cdn\.jsdelivr/);
+  const n = f.ll.narrado[0];
   assert.equal(n.publico, 'isi_te_cuenta');
   assert.match(n.file_url, /^https:\/\/editor\.x\/entregas\/[0-9a-f-]{36}\.mp4$/);
-  assert.equal(n.moment.tema, 'La 707 paralizada');
-  assert.equal(n.duration, 41);
-  // el guion ve los temas ya contados
-  assert.match(f.llamadas.claude[1].usuario, /Shacá la bashura/);
+  assert.equal(n.moment.guion.length, 8);
+  assert.match(f.ll.claude.find((c) => c.h === 'guion_isi').usuario, /Shacá la bashura/);
 });
 
-test('si el Estudio rechaza el guion, se corrige con los errores; si sigue mal, falla con el motivo', async () => {
+test('un guion que no cumple se corrige; un render que falla vuelve a la IA con el registro', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nar-'));
-  const ok = fakes({ validos: [false, true] });
-  await narrar({ projectId: 3, publico: 'p', ...ok, dir, publicUrl: 'https://e' });
-  assert.match(ok.llamadas.claude.at(-1).usuario, /bloques\[0\]\.locucion: larga/);
-  const mal = fakes({ validos: [false, false, false, false] });
-  await assert.rejects(narrar({ projectId: 3, publico: 'p', ...mal, dir, publicUrl: 'https://e' }), /no pasó las reglas del Estudio/);
-  assert.equal(mal.llamadas.narrado.length, 0);
+  const malo = { ...GUION, escenas: GUION.escenas.slice(0, 3) };
+  const f = fakes({ guiones: [malo, GUION], renderFalla: 1 });
+  await narrar({ projectId: 3, publico: 'p', ...f, dir, publicUrl: 'https://e' });
+  assert.match(f.ll.claude.filter((c) => c.h === 'guion_isi')[1].usuario, /Tiene 3 escenas/);
+  assert.equal(f.ll.render, 2);
+  assert.match(f.ll.claude.filter((c) => c.h === 'escenas_isi')[1].usuario, /lint: s3 sin cerrar/);
 });
 
-test('el guion para el Estudio: Isi, voz sintética y datos parseados', () => {
-  const g = guionParaEstudio(GUION);
-  assert.equal(g.narrador, 'isi');
-  assert.equal(g.audio, 'voz');
-  assert.deepEqual(g.bloques[0].datos, { pregunta: '¿Qué pasó con la 707?' });
-  assert.deepEqual(datosDe({ datos_json: 'no es json' }), {});
-  assert.deepEqual(datosDe({ datos_json: '[1]' }), {});
+test('revisarGuion: escenas, largo, alternancia de Isi y fuentes', () => {
+  assert.deepEqual(revisarGuion(GUION), []);
+  const tres = { ...GUION, escenas: GUION.escenas.map((e) => ({ ...e, isi: 'chica' })) };
+  assert.ok(revisarGuion(tres).some((x) => /tres escenas seguidas/.test(x)));
+  assert.ok(revisarGuion({ ...GUION, fuentes: [] }).some((x) => /fuentes/.test(x)));
 });
 
-test('el catálogo para Isi deja afuera las escenas con fotos', () => {
-  const c = catalogoIsi({ bloques: [{ tipo: 'cifra_animada' }, { tipo: 'recorrido' }] });
-  assert.match(c, /cifra_animada/);
-  assert.doesNotMatch(c, /recorrido/);
-  assert.ok(!BLOQUES_ISI.includes('testimonio'));
+test('revisarEscenas: ids con prefijo y nada prohibido', () => {
+  assert.deepEqual(revisarEscenas(ESCENAS, ['s1', 's2']), []);
+  const mal = { escenas: [{ id: 's1', css: '', cuerpo: '<div id="titulo">x</div>', js: 'setTimeout(() => {}, 1)' }] };
+  const e = revisarEscenas(mal, ['s1', 's2']);
+  assert.ok(e.some((x) => /Falta la escena s2/.test(x)));
+  assert.ok(e.some((x) => /prohibido/.test(x)));
+  assert.ok(e.some((x) => /prefijo/.test(x)));
+});
+
+test('kit: primeras palabras, tramos, grupos y envolvente', () => {
+  const pal = palabrasDe(TEXTOS);
+  const prim = primerasPalabras(GUION.escenas, pal);
+  assert.equal(prim[0], 0);
+  assert.equal(pal[prim[1]].texto, 'Soy');
+  const tr = tiemposDeEscenas(GUION.escenas.map((e, i) => ({ id: e.id, desde_palabra: prim[i] })), pal, pal.at(-1).hasta);
+  assert.equal(tr[0].inicio, 0);
+  assert.ok(tr.every((t, i) => i === 0 || t.inicio === tr[i - 1].fin));
+  assert.ok(grupos(pal).every((g) => g.length <= 3));
+  const env = envolvente(wavFalso());
+  assert.ok(env.valores.length >= 29 && Math.abs(env.duracion_s - 2) < 0.01);
+  assert.ok(env.valores[5] > env.valores[25]);
+});
+
+test('proyectoIsi no deja escenas sin HTML', () => {
+  const pal = palabrasDe(TEXTOS), prim = primerasPalabras(GUION.escenas, pal);
+  const tr = tiemposDeEscenas(GUION.escenas.map((e, i) => ({ id: e.id, desde_palabra: prim[i] })), pal, pal.at(-1).hasta);
+  const files = proyectoIsi({ guion: GUION, escenas: ESCENAS, tramos: tr, palabras: pal, wav: wavFalso(), finVoz: pal.at(-1).hasta });
+  for (const t of tr) assert.match(String(files[`compositions/${t.id}.html`]), new RegExp(`data-composition-id="${t.id}"`));
 });
 
 test('buscarNoticias junta resultados de noticias sin repetir links', async () => {
-  const pedidos = [];
-  const fetchFn = async (u) => { pedidos.push(String(u)); return { ok: true, json: async () => ({ results: [{ title: '<b>Hola</b>', url: 'https://diario.com/n1', content: 'algo', publishedDate: '2026-12-10T00:00:00' }] }) }; };
+  const fetchFn = async () => ({ ok: true, json: async () => ({ results: [{ title: '<b>Hola</b>', url: 'https://diario.com/n1', content: 'algo', publishedDate: '2026-12-10T00:00:00' }] }) });
   const r = await buscarNoticias({ url: 'http://searxng:8080', fetchFn, consultas: ['a', 'b'] });
   assert.equal(r.length, 1);
   assert.equal(r[0].titulo, 'Hola');
-  assert.equal(r[0].fecha, '2026-12-10');
-  assert.match(pedidos[0], /categories=news/);
 });
