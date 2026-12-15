@@ -1,3 +1,4 @@
+// Isi es varón desde el 15/12/2026 (pedido de Gero: la voz elegida es masculina).
 // Kit fijo de «Isi te cuenta» para HyperFrames (port del generador del boceto, ~/Documents/acm/boceto-narrador):
 // la raíz (index.html), Isi (tamaño/lugar por escena, boca al volumen de la voz, parpadeo, respiración y gestos),
 // los subtítulos karaoke en pastilla, las franjas de corte y el CSS base de las escenas. Las escenas de cada tema
@@ -22,13 +23,13 @@ const ISI_SVG = `<svg viewBox="0 0 400 560" width="460" xmlns="http://www.w3.org
     <g id="isi-bi"><rect x="84" y="430" width="48" height="112" rx="24" fill="#A6C24E"/><circle cx="108" cy="548" r="27" fill="${PIEL}"/></g>
     <g id="isi-bd"><rect x="268" y="430" width="48" height="112" rx="24" fill="#A6C24E"/><circle cx="292" cy="548" r="27" fill="${PIEL}"/></g>
     <g id="isi-cabeza">
-      <path d="M70 250 Q60 90 200 82 Q340 90 330 250 L330 330 Q300 340 280 320 L120 320 Q100 340 70 330 Z" fill="${PELO}"/>
+      <ellipse cx="88" cy="245" rx="20" ry="28" fill="${PIEL}"/><ellipse cx="312" cy="245" rx="20" ry="28" fill="${PIEL}"/>
       <ellipse cx="200" cy="235" rx="112" ry="122" fill="${PIEL}"/>
-      <path d="M92 200 Q120 110 210 112 Q300 115 312 205 Q260 150 200 168 Q140 150 92 200 Z" fill="${PELO}"/>
+      <path d="M86 215 Q74 118 150 98 Q200 72 262 96 Q330 120 314 215 Q300 172 286 160 Q262 178 224 150 Q196 172 160 158 Q120 176 100 166 Q90 186 86 215 Z" fill="${PELO}"/>
       <g id="isi-ojos"><ellipse cx="158" cy="238" rx="13" ry="17" fill="#1B2430" stroke="none"/><ellipse cx="242" cy="238" rx="13" ry="17" fill="#1B2430" stroke="none"/>
         <circle cx="162" cy="232" r="4" fill="#fff" stroke="none"/><circle cx="246" cy="232" r="4" fill="#fff" stroke="none"/></g>
-      <path id="isi-ci" d="M136 205 Q158 195 178 204" fill="none" stroke-width="7"/><path id="isi-cd" d="M222 204 Q242 195 264 205" fill="none" stroke-width="7"/>
-      <circle cx="130" cy="275" r="16" fill="#F29A8E" stroke="none" opacity="0.55"/><circle cx="270" cy="275" r="16" fill="#F29A8E" stroke="none" opacity="0.55"/>
+      <path id="isi-ci" d="M134 204 Q157 192 180 202" fill="none" stroke-width="10"/><path id="isi-cd" d="M220 202 Q243 192 266 204" fill="none" stroke-width="10"/>
+      <circle cx="132" cy="278" r="14" fill="#F29A8E" stroke="none" opacity="0.3"/><circle cx="268" cy="278" r="14" fill="#F29A8E" stroke="none" opacity="0.3"/>
       <path id="isi-boca-c" d="M172 292 Q200 312 228 292" fill="none" stroke-width="6"/>
       <g id="isi-boca-a" style="opacity:0"><ellipse cx="200" cy="298" rx="26" ry="20" fill="#5A1F24"/><ellipse cx="200" cy="309" rx="14" ry="7" fill="#E07A7A" stroke="none"/></g>
     </g>

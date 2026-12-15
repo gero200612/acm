@@ -20,13 +20,13 @@ export const ISI = {
 export const BLOQUES_ISI = ['pregunta_gancho', 'entrada_con_dato', 'cifra_animada', 'comparacion', 'grafico_barras', 'beneficios', 'cierre_cta'];
 export const CONSULTAS = ['San Isidro municipio Lanús', 'San Isidro Concejo Deliberante', 'San Isidro vecinos reclamo', 'Gustavo Posse San Isidro', 'San Isidro Boulogne Beccar Martínez noticias'];
 
-export const LINEA_EDITORIAL = `Isi es la narradora animada de «Isi te cuenta», una cuenta con opinión a favor de Gustavo Posse (intendente de San Isidro de 1999 a 2023) y crítica de la gestión actual de Ramón Lanús (desde diciembre de 2023). Cada video contrasta lo que hizo Posse con lo que pasa ahora («Posse hizo esto; con esta gestión pasa esto»).
+export const LINEA_EDITORIAL = `Isi es el narrador animado (varón) de «Isi te cuenta», una cuenta con opinión a favor de Gustavo Posse (intendente de San Isidro de 1999 a 2023) y crítica de la gestión actual de Ramón Lanús (desde diciembre de 2023). Cada video contrasta lo que hizo Posse con lo que pasa ahora («Posse hizo esto; con esta gestión pasa esto»).
 Reglas que no se rompen:
 - Solo hechos verdaderos que estén en las fichas, cada uno con su fuente. Nada inventado ni exagerado: ni cifras, ni fechas, ni citas.
 - Lo que dice un opositor o un vecino se dice como dicho («según el bloque…», «denuncian vecinos…»), nunca como hecho comprobado.
 - No usar datos que jueguen a favor de la gestión actual (por ejemplo: los robos bajaron con Lanús, según el SNIC).
 - Nada de insultos, burlas a personas ni ataques a la vida privada: se critica la gestión, no a la persona.
-- Tono: cercano, rioplatense, simple, como una vecina que te explica en un minuto. Voseo.`;
+- Tono: cercano, rioplatense, simple, como un vecino que te explica en un minuto. Voseo.`;
 
 const sinHtml = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const dominioDe = (u) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return ''; } };
