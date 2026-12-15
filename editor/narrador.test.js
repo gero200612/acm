@@ -10,6 +10,8 @@ import { tiemposDeEscenas, grupos, envolvente } from './isi/kit.js';
 
 const TEXTOS = ['¿Qué pasa con el estacionamiento en San Isidro?', 'Soy Isi y te lo explico en un minuto.', 'El proyecto dice veinticinco mil pesos por cinco horas.',
   'Hasta ocho mil pesos la hora en algunas zonas.', 'Todavía no está aprobado: lo discute el Concejo.', 'Los vecinos de Martínez ya se quejan.',
+  'En el centro histórico las calles son angostas y casi no hay lugar para estacionar los fines de semana.', 'Los comercios de la zona dicen que muchos clientes dejaron de venir en auto.',
+  'Algunos proponen playas de estacionamiento cerca de la estación del tren, con precios bajos para vecinos.', 'Otros piden más colectivos y bicisendas para que nadie tenga que venir en auto al centro de San Isidro.',
   'Si querés entender San Isidro sin vueltas, seguime.', '¿Vos pagarías eso? Contame en los comentarios.'];
 const GUION = {
   tema: 'Estacionamiento medido', titulo: 'Estacionar', caption: 'Texto. Fuente: ZND', hashtags: ['SanIsidro'], fuentes: ['https://a.com/est'],
@@ -61,7 +63,7 @@ test('de punta a punta: investiga, escribe, arma el proyecto y lo deja para apro
   const n = f.ll.narrado[0];
   assert.equal(n.publico, 'isi_te_cuenta');
   assert.match(n.file_url, /^https:\/\/editor\.x\/entregas\/[0-9a-f-]{36}\.mp4$/);
-  assert.equal(n.moment.guion.length, 8);
+  assert.equal(n.moment.guion.length, 12);
   assert.match(f.ll.claude.find((c) => c.h === 'guion_isi').usuario, /Shacá la bashura/);
 });
 
@@ -72,7 +74,9 @@ test('un guion que no cumple se corrige; un render que falla vuelve a la IA con 
   await narrar({ projectId: 3, publico: 'p', ...f, dir, publicUrl: 'https://e', fase: 'politica' });
   assert.match(f.ll.claude.filter((c) => c.h === 'guion_isi')[1].usuario, /Tiene 3 escenas/);
   assert.equal(f.ll.render, 2);
-  assert.match(f.ll.claude.filter((c) => c.h === 'escenas_isi')[1].usuario, /lint: s3 sin cerrar/);
+  const esc = f.ll.claude.filter((c) => c.h === 'escenas_isi');
+  assert.equal(esc.length, 4); // 2 tandas en el primer intento y 2 en el reintento
+  assert.ok(esc.slice(2).every((c) => /lint: s3 sin cerrar/.test(c.usuario)));
 });
 
 test('revisarGuion: escenas, largo, alternancia de Isi y fuentes', () => {
@@ -169,4 +173,10 @@ test('etapa de comunidad: cuenta una historia de Wikipedia que no se contó, sin
   assert.equal(f.ll.fichas[0].fuente, 'https://es.wikipedia.org/wiki/Clan_Puccio');
   assert.match(f.ll.claude.find((c) => c.h === 'guion_isi').usuario, /Historia a contar[\s\S]*Clan Puccio/);
   assert.equal(f.ll.narrado.length, 1);
+});
+
+test('las escenas se escriben en tandas de 7 y se juntan', () => {
+  const pal = palabrasDe(TEXTOS), prim = primerasPalabras(GUION.escenas, pal);
+  assert.equal(GUION.escenas.length, 12);
+  assert.ok(prim.every((x, i) => i === 0 || x > prim[i - 1]));
 });

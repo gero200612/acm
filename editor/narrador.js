@@ -8,6 +8,22 @@ import fs from 'node:fs';
 import { MODELOS, usoDelTrabajo, resumirUso } from './claude.js';
 import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente } from './isi/kit.js';
 import { escribirEscenas, revisarEscenas, htmlDeEscena, numerosInventados } from './isi/escenas.js';
+
+// las escenas se escriben de a 7 como máximo por pedido (un video largo en un solo pedido se corta por tope de tokens); se juntan al final
+export async function escribirEnTandas({ claude, guion, tramos, palabras, primeras, errores = [], anterior = null, tanda = 7 }) {
+  const out = { escenas: [], gestos: [] };
+  for (let i = 0; i < guion.escenas.length; i += tanda) {
+    const idx = guion.escenas.slice(i, i + tanda).map((_, k) => i + k);
+    const ids = new Set(idx.map((k) => guion.escenas[k].id));
+    const parcial = { ...guion, escenas: idx.map((k) => guion.escenas[k]) };
+    const prev = anterior ? { escenas: (anterior.escenas || []).filter((e) => ids.has(e.id)), gestos: (anterior.gestos || []).filter((g) => g.t >= tramos[idx[0]].inicio && g.t < tramos[idx.at(-1)].fin) } : null;
+    const errs = errores.filter((e) => [...ids].some((id) => e.startsWith(`${id}:`) || e.includes(` ${id}`)) || !/^s\d+:/.test(e));
+    if (anterior && !errs.length && prev.escenas.length === idx.length) { out.escenas.push(...prev.escenas); out.gestos.push(...prev.gestos); continue; }
+    const r = await escribirEscenas({ claude, guion: parcial, tramos: idx.map((k) => tramos[k]), palabras, primeras: idx.map((k) => primeras[k]).concat(idx.at(-1) + 1 < primeras.length ? [primeras[idx.at(-1) + 1]] : []), errores: errs, anterior: prev });
+    out.escenas.push(...(r?.escenas || [])); out.gestos.push(...(r?.gestos || []));
+  }
+  return out;
+}
 import { sintetizar, primerasPalabras } from './isi/voz.js';
 
 export const ISI = {
@@ -198,7 +214,7 @@ async function narrarSinMedir({ projectId, publico, acm, claude, voz = sintetiza
   // 4) las escenas (la IA) + el kit, y el render; si HyperFrames falla, una corrección con el registro
   let esc, problemas = [], res;
   for (let i = 0; i < 3; i++) {
-    esc = await escribirEscenas({ claude, guion: g, tramos, palabras, primeras, errores: problemas, anterior: esc });
+    esc = await escribirEnTandas({ claude, guion: g, tramos, palabras, primeras, errores: problemas, anterior: esc });
     problemas = [...revisarEscenas(esc, g.escenas.map((e) => e.id)), ...numerosInventados(esc, g)];
     if (problemas.length) { log(`[narrador] escenas con problemas (${i + 1}): ${problemas.join(' | ').slice(0, 400)}`); continue; }
     etapa(`escenas${i + 1}`);
@@ -236,7 +252,7 @@ export const HERRAMIENTA_GUION_ISI = {
       hashtags: { type: 'array', items: { type: 'string' }, description: '3 a 5 hashtags sin #, ej. SanIsidro' },
       fuentes: { type: 'array', items: { type: 'string' }, description: 'Los links de las fichas usadas' },
       escenas: {
-        type: 'array', description: '7 a 9 escenas, en orden: s1, s2, …',
+        type: 'array', description: '10 a 14 escenas, en orden: s1, s2, …',
         items: {
           type: 'object', additionalProperties: false, required: ['id', 'texto', 'isi', 'idea_visual', 'datos_en_pantalla'],
           properties: {
@@ -254,13 +270,13 @@ export const HERRAMIENTA_GUION_ISI = {
 
 const ESTRUCTURA = `
 
-Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía no contó y escribir un reel de 30 a 45 segundos, como una historia corta:
+Tu tarea: elegir el tema más fuerte y más nuevo de las fichas que Isi todavía no contó y escribir un reel de 60 a 90 segundos, como una historia con principio, desarrollo y final (con los detalles que la hacen interesante):
 - s1 (gancho, Isi todavía no aparece): una pregunta o un dato que pica, nombrando San Isidro. Ej.: «¿Por qué San Isidro se quedó sin la 707?».
 - s2: «Soy Isi y te lo explico en un minuto» (o una variante corta), Isi grande.
-- s3 a s6: el tema contado paso a paso, un dato por escena, cada uno con un dibujo protagonista que se anima. Incluí el contraste «Con Posse… / Ahora…» SOLO si hay un dato real de los dos lados sobre EL MISMO tema; si no, contá bien un solo lado. Un solo tema por video: no mezcles temas que no tienen que ver. NO repitas datos ni fuentes de los videos anteriores (lista «Temas que Isi ya contó», con sus fuentes), ni siquiera como contraste: si para el contraste solo tenés un dato ya usado, no hagas contraste.
+- s3 hasta la antepenúltima (7 a 10 escenas): la historia contada paso a paso con sus detalles (quiénes, cuándo, dónde, cómo, qué pasó después), un hecho por escena, cada uno con un dibujo protagonista que se anima. Incluí el contraste «Con Posse… / Ahora…» SOLO si hay un dato real de los dos lados sobre EL MISMO tema; si no, contá bien un solo lado. Un solo tema por video: no mezcles temas que no tienen que ver. NO repitas datos ni fuentes de los videos anteriores (lista «Temas que Isi ya contó», con sus fuentes), ni siquiera como contraste: si para el contraste solo tenés un dato ya usado, no hagas contraste.
 - Penúltima: «Si querés entender San Isidro sin vueltas, seguime» (o variante), Isi grande.
 - Última: una pregunta corta en «vos» singular (nunca «ustedes», «les», «vecinos,» ni plural) y «Contame en los comentarios». Ej.: «¿Y vos qué obra pedirías con lo que pagás? Contame en los comentarios». Isi grande.
-Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 380 a 620 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
+Alterná Isi grande y chica (nunca tres iguales seguidas). Total de lo que dice: 850 a 1300 caracteres. Números escritos como se dicen («ochenta mil»). Sin emojis.`;
 export const systemGuion = (fase = faseIsi()) => `${lineaEditorial(fase)}${fase === 'politica' ? ESTRUCTURA : ESTRUCTURA.replace(/Incluí el contraste[^\n]*?no mezcles temas que no tienen que ver\./, 'Un solo tema por video: no mezcles temas que no tienen que ver.').replace('«¿Por qué San Isidro se quedó sin la 707?»', '«¿Sabías que en una casa de San Isidro una familia escondía a sus secuestrados?»').replace('nombrando San Isidro', 'que genere intriga').replace('«Si querés entender San Isidro sin vueltas, seguime»', '«Si te gustan estas historias, seguime»').replace('«¿Y vos qué obra pedirías con lo que pagás? Contame en los comentarios»', '«¿Vos conocías esta historia? Contame en los comentarios»')}`;
 export const SYSTEM_GUION = systemGuion('politica');
 
@@ -273,7 +289,7 @@ export function alternarIsi(escenas) {
 
 export function revisarGuion(g) {
   const e = [], es = Array.isArray(g?.escenas) ? g.escenas : [];
-  if (es.length < 6 || es.length > 10) e.push(`Tiene ${es.length} escenas: tienen que ser de 7 a 9.`);
+  if (es.length < 9 || es.length > 15) e.push(`Tiene ${es.length} escenas: tienen que ser de 10 a 14.`);
   es.forEach((x, i) => {
     if (x.id !== `s${i + 1}`) e.push(`La escena ${i + 1} tiene que llamarse s${i + 1} (dice «${x.id}»).`);
     const n = String(x.texto || '').length;
@@ -282,7 +298,7 @@ export function revisarGuion(g) {
   const fin = String(es.at(-1)?.texto || '');
   if (es.length && (!/contame en los comentarios/i.test(fin) || /\b(ustedes|les|vecinos|pagan|opinan|cuenten|comenten)\b/i.test(fin))) e.push(`El cierre (${es.at(-1).id}) tiene que ser una pregunta en «vos» singular y terminar con «Contame en los comentarios» (dice «${fin}»).`);
   const total = es.reduce((a, x) => a + String(x.texto || '').length, 0);
-  if (total < 330 || total > 700) e.push(`Entre todas las escenas dice ${total} caracteres: tienen que ser entre 380 y 620.`);
+  if (total < 750 || total > 1400) e.push(`Entre todas las escenas dice ${total} caracteres: tienen que ser entre 850 y 1300.`);
   if (!Array.isArray(g?.fuentes) || !g.fuentes.length) e.push('Faltan las fuentes.');
   return e;
 }

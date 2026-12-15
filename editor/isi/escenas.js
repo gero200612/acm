@@ -69,7 +69,7 @@ export function pedidoDeEscenas({ guion, tramos, palabras, primeras }) {
   return guion.escenas.map((e, i) => {
     const t = tramos[i], desde = primeras[i], hasta = i + 1 < primeras.length ? primeras[i + 1] : palabras.length;
     const pal = palabras.slice(desde, hasta).map((p) => `${p.texto}@${r2(p.desde - t.inicio)}`).join(' ');
-    return `### ${e.id} — duracion ${t.duracion} s (empieza en el segundo ${t.inicio} del video) — Isi: ${i === 0 ? 'fuera' : e.isi}\nDice: «${e.texto}»\nIdea visual: ${e.idea_visual}\nNúmeros que pueden verse escritos (ningún otro, salvo numerar del 1 al 12): ${(e.datos_en_pantalla || []).join(', ') || 'ninguno'}\nPalabras (segundo local): ${pal}`;
+    return `### ${e.id} — duracion ${t.duracion} s (empieza en el segundo ${t.inicio} del video) — Isi: ${e.id === 's1' ? 'fuera' : e.isi}\nDice: «${e.texto}»\nIdea visual: ${e.idea_visual}\nNúmeros que pueden verse escritos (ningún otro, salvo numerar del 1 al 12): ${(e.datos_en_pantalla || []).join(', ') || 'ninguno'}\nPalabras (segundo local): ${pal}`;
   }).join('\n\n');
 }
 
