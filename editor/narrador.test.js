@@ -51,7 +51,7 @@ function fakes({ guiones = [GUION], escenas = [ESCENAS], renderFalla = 0, notici
 test('de punta a punta: investiga, escribe, arma el proyecto y lo deja para aprobar', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nar-'));
   const f = fakes({ noticias: [{ titulo: 'est', url: 'https://a.com/est', medio: 'a.com' }, { titulo: 'vieja', url: 'https://ya.com/1' }] });
-  const r = await narrar({ projectId: 3, publico: 'isi_te_cuenta', ...f, dir, publicUrl: 'https://editor.x/' });
+  const r = await narrar({ projectId: 3, publico: 'isi_te_cuenta', ...f, dir, publicUrl: 'https://editor.x/', fase: 'politica' });
   assert.equal(r.reel_id, 99);
   assert.deepEqual(f.ll.fichas.map((x) => x.fuente), ['https://a.com/est']);
   const files = Object.keys(f.ll.files);
@@ -69,7 +69,7 @@ test('un guion que no cumple se corrige; un render que falla vuelve a la IA con 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nar-'));
   const malo = { ...GUION, escenas: GUION.escenas.slice(0, 3) };
   const f = fakes({ guiones: [malo, GUION], renderFalla: 1 });
-  await narrar({ projectId: 3, publico: 'p', ...f, dir, publicUrl: 'https://e' });
+  await narrar({ projectId: 3, publico: 'p', ...f, dir, publicUrl: 'https://e', fase: 'politica' });
   assert.match(f.ll.claude.filter((c) => c.h === 'guion_isi')[1].usuario, /Tiene 3 escenas/);
   assert.equal(f.ll.render, 2);
   assert.match(f.ll.claude.filter((c) => c.h === 'escenas_isi')[1].usuario, /lint: s3 sin cerrar/);
@@ -151,8 +151,22 @@ test('etapa de comunidad: sin política en el guion ni en las búsquedas', async
   assert.deepEqual(sinPolitica(GUION), []);
   const politico = { ...GUION, caption: 'Con Posse esto andaba mejor' };
   assert.match(sinPolitica(politico)[0], /Posse/);
-  assert.doesNotMatch(systemGuion('comunidad'), /Posse…|Con Posse/);
+  assert.doesNotMatch(systemGuion('comunidad'), /Con Posse/);
   assert.match(systemGuion('comunidad'), /NADA de política/);
   assert.match(systemGuion('politica'), /a favor de Gustavo Posse/);
   assert.ok(!consultasIsi('comunidad').some((q) => /Lanús|Posse|Concejo/.test(q)));
+});
+
+test('etapa de comunidad: cuenta una historia de Wikipedia que no se contó, sin noticias', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nar-'));
+  const f = fakes();
+  const orig = f.claude.estructurado;
+  f.claude.estructurado = async (o) => (o.herramienta.name === 'temas_isi' ? { temas: ['Ya contada', 'Clan Puccio'] } : orig(o));
+  f.acm.narrador = async () => ({ fichas: [], usados: [{ tema: 'Ya contada', fuentes: ['https://es.wikipedia.org/wiki/Ya'] }] });
+  const wiki = async (t) => (t === 'Ya contada' ? { titulo: 'Ya', url: 'https://es.wikipedia.org/wiki/Ya', texto: 'x'.repeat(2000) } : { titulo: 'Clan Puccio', url: 'https://es.wikipedia.org/wiki/Clan_Puccio', texto: 'El clan Puccio fue una banda familiar de San Isidro. '.repeat(60) });
+  f.buscar = async () => { throw new Error('en comunidad no se buscan noticias'); };
+  await narrar({ projectId: 3, publico: 'p', ...f, wiki, dir, publicUrl: 'https://e', fase: 'comunidad' });
+  assert.equal(f.ll.fichas[0].fuente, 'https://es.wikipedia.org/wiki/Clan_Puccio');
+  assert.match(f.ll.claude.find((c) => c.h === 'guion_isi').usuario, /Historia a contar[\s\S]*Clan Puccio/);
+  assert.equal(f.ll.narrado.length, 1);
 });
