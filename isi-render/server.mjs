@@ -11,7 +11,9 @@ const TOKEN = process.env.ISI_RENDER_TOKEN || '', DIR = '/trabajos', MAX = 80 * 
 const auth = (req) => { const a = Buffer.from(TOKEN), b = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer /, '')); return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b); };
 const json = (res, code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const correr = (args, cwd, tope) => new Promise((ok) => {
-  const p = spawn('hyperframes', args, { cwd, env: process.env });
+  // el HTML lo escribe una IA: HyperFrames corre sin el token del servicio (el contenedor no tiene red hacia afuera, ver compose)
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME || '/home/node', HYPERFRAMES_CACHE_DIR: process.env.HYPERFRAMES_CACHE_DIR, NODE_ENV: 'production', HYPERFRAMES_TELEMETRY: '0', DO_NOT_TRACK: '1' };
+  const p = spawn('hyperframes', args, { cwd, env });
   let out = ''; const t = setTimeout(() => p.kill('SIGKILL'), tope);
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
   p.on('close', (code) => { clearTimeout(t); ok({ code, out: out.slice(-20000) }); });
