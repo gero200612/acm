@@ -21,11 +21,20 @@ const form = (o) => new URLSearchParams(Object.fromEntries(Object.entries(o).fil
 async function instagram(c, file, caption, log, _title, _save, opts = {}) {
   const igId = c.instagramBusinessId;
   if (!igId) throw new Error('Falta el ID de Instagram: probá la conexión de la cuenta.');
-  const size = fs.statSync(file).size;
-  const { body: ct } = await call('Meta', `${bases().graph}/${igId}/media`, { method: 'POST', body: form({ media_type: 'REELS', upload_type: 'resumable', caption, share_to_feed: 'true', cover_url: opts.portada?.url, access_token: c.pageAccessToken }) });
-  log('contenedor creado');
-  await call('Meta', ct.uri, { method: 'POST', headers: { Authorization: `OAuth ${c.pageAccessToken}`, offset: '0', file_size: String(size) }, body: fs.readFileSync(file) }, 600000);
-  log('video subido');
+  // con un link (R2) Instagram baja el video: así acepta reels de más de 60 s, que la subida directa del archivo
+  // rechaza con «ProcessingFailedError» (medido 15/12/2026: 59 s sube, 61 s no). Sin link, la subida directa.
+  let ct;
+  if (opts.videoUrl) {
+    ({ body: ct } = await call('Meta', `${bases().graph}/${igId}/media`, { method: 'POST', body: form({ media_type: 'REELS', video_url: opts.videoUrl, caption, share_to_feed: 'true', cover_url: opts.portada?.url, access_token: c.pageAccessToken }) }));
+    log('contenedor creado (Instagram baja el video del link)');
+  } else {
+    const size = fs.statSync(file).size;
+    ({ body: ct } = await call('Meta', `${bases().graph}/${igId}/media`, { method: 'POST', body: form({ media_type: 'REELS', upload_type: 'resumable', caption, share_to_feed: 'true', cover_url: opts.portada?.url, access_token: c.pageAccessToken }) }));
+    log('contenedor creado');
+    try { await call('Meta', ct.uri, { method: 'POST', headers: { Authorization: `OAuth ${c.pageAccessToken}`, offset: '0', file_size: String(size) }, body: fs.readFileSync(file) }, 600000); }
+    catch (e) { const d = probe(file)?.duration; throw d > 60 ? new Error(`Instagram no aceptó la subida directa de un video de ${Math.round(d)} s (por esa vía el tope es 60 s).`) : e; }
+    log('video subido');
+  }
   for (let i = 0; i < 60; i++) { // hasta 5 minutos procesando
     const { body: st } = await call('Meta', `${bases().graph}/${ct.id}?fields=status_code,status&access_token=${encodeURIComponent(c.pageAccessToken)}`);
     if (st.status_code === 'FINISHED') break;

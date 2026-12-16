@@ -2108,6 +2108,7 @@ async function tick() {
         const r = await traced({ kind: 'publicacion', title: `${p.title} en ${({ instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube' })[p.network]}`, project_id: p.project_id, account_id: p.acc_id, post_id: p.id, network: p.network, secrets: Object.values(creds) },
           async () => { let opts = {}; try { opts = p.options ? JSON.parse(p.options) : {}; } catch {}
             opts.portada = await portadaParaPublicar(p.reel_cover);
+            if (p.network === 'instagram' && p.storage === 'r2') opts.videoUrl = await getUrl(p.file, 3 * 3600);
             const x = await publish(p.network, creds, file, postText(p), p.title, save, (m) => console.log(`[publicar ${p.id}] ${m}`), opts); return { ...x, summary: x.url || x.note || 'Publicado' }; });
         run("UPDATE posts SET status = 'publicado', external_id = ?, external_url = ?, note = ?, error = '', published_at = ? WHERE id = ?", String(r.id || ''), r.url || '', r.note || '', localNow(), p.id);
         console.log(`[publicar ${p.id}] publicado en ${p.network}`);
