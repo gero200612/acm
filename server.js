@@ -20,7 +20,8 @@ import { initTrace, traced, mask } from './trace.js';
 import { runBanco } from './banco.js';
 import { probe, review } from './mp4probe.js';
 import { verificarPublicadas } from './verificar-publicadas.js';
-import { r2Ready, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
+import { driveReady, driveEmail, carpetaId, listarVideos, bajar as driveBajar } from './drive.js';
+import { r2Ready, uploadFile as r2UploadFile, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
 import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots, clipBase } from './rules.js';
 import { FIELDS, makeVault, publicFields, mergeFields, testConnection } from './connections.js';
 import { makeState, readState, authUrl, exchange, oauthReady, redirectUri, PUBLIC_URL } from './oauth.js';
@@ -133,6 +134,11 @@ if (!cols('reels').includes('buscar')) db.exec("ALTER TABLE reels ADD COLUMN bus
 if (!cols('reels').includes('preview')) db.exec("ALTER TABLE reels ADD COLUMN preview TEXT DEFAULT ''");
 if (!cols('reels').includes('thumb')) db.exec("ALTER TABLE reels ADD COLUMN thumb TEXT DEFAULT ''"); // foto chica que queda cuando la limpieza borra el video
 if (!cols('reels').includes('editor_edition_id')) db.exec('ALTER TABLE reels ADD COLUMN editor_edition_id TEXT');
+// Drive de crudos (17/12): la carpeta de Drive del proyecto y lo que ya se trajo de ahí (aunque después se borre el crudo, no vuelve a entrar)
+if (!cols('projects').includes('drive_carpeta')) db.exec("ALTER TABLE projects ADD COLUMN drive_carpeta TEXT DEFAULT ''");
+if (!cols('reels').includes('origen')) db.exec("ALTER TABLE reels ADD COLUMN origen TEXT DEFAULT ''");
+db.exec(`CREATE TABLE IF NOT EXISTS drive_archivos (file_id TEXT PRIMARY KEY, project_id INTEGER, reel_id INTEGER, nombre TEXT DEFAULT '',
+  estado TEXT DEFAULT '', error TEXT DEFAULT '', intentos INTEGER DEFAULT 0, at TEXT DEFAULT (datetime('now')))`);
 // rehacer a pedido: redo = '' | 'pedido' (el editor la está rehaciendo) | 'hecho' (llegó la versión nueva) | 'error'; redo_pedido = lo que pidió la persona
 if (!cols('reels').includes('redo')) db.exec("ALTER TABLE reels ADD COLUMN redo TEXT DEFAULT ''");
 if (!cols('reels').includes('redo_pedido')) db.exec("ALTER TABLE reels ADD COLUMN redo_pedido TEXT DEFAULT ''");
@@ -709,7 +715,7 @@ function update(table, id, data) {
   if (!keys.length) return;
   run(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => data[k]), id);
 }
-const P_FIELDS = ['territorio', 'name', 'role', 'org', 'election_date', 'propaganda_until', 'padron', 'color', 'notes', 'demo', 'kind', 'ads_networks', 'review_mode', 'score_weights', 'publicos', 'marca'];
+const P_FIELDS = ['territorio', 'name', 'role', 'org', 'election_date', 'propaganda_until', 'padron', 'color', 'notes', 'demo', 'kind', 'ads_networks', 'review_mode', 'score_weights', 'publicos', 'marca', 'drive_carpeta'];
 const FUENTES = ['bootzy']; // vacío = la del editor
 function limpiarMarca(v) {
   let m = v; if (typeof m === 'string') { try { m = JSON.parse(m || '{}'); } catch { return null; } }
@@ -872,7 +878,9 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
   const bad = circuitFields(data, p.kind); if (bad) return res.status(400).json({ error: bad });
   if (req.file) { rmFile(p.photo); data.photo = req.file.filename; }
   if ('territorio' in data) data.territorio = String(data.territorio || '').trim().slice(0, 200);
+  if ('drive_carpeta' in data) { const id = carpetaId(data.drive_carpeta); if (id === null) return res.status(400).json({ error: 'La carpeta de Drive va como link de la carpeta (drive.google.com/drive/folders/…)' }); data.drive_carpeta = id; }
   update('projects', p.id, data);
+  if (data.drive_carpeta) setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 1000);
   res.json(projectSummary(get('SELECT * FROM projects WHERE id = ?', p.id)));
 });
 // Foto del dirigente para reconocerlo en las portadas: se achica a JPEG ≤ 300 KB con ffmpeg y queda como data-URI en el proyecto
@@ -1213,6 +1221,55 @@ app.post('/api/reels/:id/editar', async (req, res) => {
   run("UPDATE reels SET status = 'en_cola', status_detail = '', status_at = datetime('now') WHERE id = ?", r.id);
   try { await sendToEditor(r); res.json({ ok: true }); } catch (e) { res.status(502).json({ error: `No pudimos mandarlo al editor: ${mask(e.message).slice(0, 200)}` }); }
 });
+// Drive de crudos: cada 5 min trae los videos nuevos de la carpeta de Drive de cada proyecto. Entran como crudo SIN
+// mandarse al editor (estado vacío): esperan a que alguien toque «Mandar al editor». Va de a uno para no llenar el disco.
+let driveCorriendo = false;
+async function cicloDrive() {
+  if (driveCorriendo || !driveReady()) return;
+  driveCorriendo = true;
+  try {
+    for (const p of all("SELECT id, drive_carpeta FROM projects WHERE drive_carpeta != ''")) {
+      let videos;
+      try { videos = await listarVideos(p.drive_carpeta); }
+      catch (e) { console.error(`drive p${p.id}:`, e.message); continue; }
+      for (const v of videos) {
+        const ya = get('SELECT estado, intentos FROM drive_archivos WHERE file_id = ?', v.id);
+        if (ya && (ya.estado === 'importado' || ya.intentos >= 3)) continue;
+        if (v.size > MAX_UPLOAD) { run("INSERT OR REPLACE INTO drive_archivos (file_id, project_id, nombre, estado, error, intentos) VALUES (?, ?, ?, 'error', 'pesa más de 5 GB', 3)", v.id, p.id, v.name); continue; }
+        run("INSERT OR IGNORE INTO drive_archivos (file_id, project_id, nombre) VALUES (?, ?, ?)", v.id, p.id, v.name);
+        try { await importarDeDrive(p.id, v); }
+        catch (e) {
+          run("UPDATE drive_archivos SET estado = 'error', error = ?, intentos = intentos + 1, at = datetime('now') WHERE file_id = ?", mask(e.message).slice(0, 300), v.id);
+          console.error(`drive «${v.name}»:`, e.message);
+        }
+      }
+    }
+  } finally { driveCorriendo = false; }
+}
+async function importarDeDrive(pid, v) {
+  const ext = (path.extname(v.name || '') || '.mp4').toLowerCase(), base = `p${pid}-${crypto.randomUUID()}${ext}`, tmp = path.join(UPLOADS, base);
+  try {
+    const size = await driveBajar(v.id, tmp);
+    const m = probe(tmp) || {};
+    let file = base, storage = 'local';
+    if (r2Ready()) { await r2UploadFile(base, tmp, ext === '.mov' ? 'video/quicktime' : ext === '.webm' ? 'video/webm' : 'video/mp4'); storage = 'r2'; }
+    const titulo = nombreCrudo(pid);
+    const r = run("INSERT INTO reels (project_id, title, file, original_name, size, duration, width, height, kind, storage, origen, status, status_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'crudo', ?, 'drive', '', datetime('now'))",
+      pid, titulo, file, String(v.carpeta ? `${v.carpeta}/${v.name}` : v.name || ''), size, m.duration ?? null, m.width ?? null, m.height ?? null, storage);
+    run("UPDATE drive_archivos SET estado = 'importado', reel_id = ?, error = '', at = datetime('now') WHERE file_id = ?", r.lastInsertRowid, v.id);
+    if (storage === 'r2') fs.rmSync(tmp, { force: true });
+    encolarVistas([{ id: r.lastInsertRowid }]);
+    console.log(`drive: «${v.name}» entró como ${titulo} (p${pid}), sin mandar al editor`);
+  } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+}
+// lo que muestra Ajustes: si la cuenta de servicio está cargada, con qué mail compartir y cómo va la carpeta
+app.get('/api/projects/:id/drive', (req, res) => {
+  const p = get('SELECT drive_carpeta FROM projects WHERE id = ?', req.params.id);
+  if (!p) return res.status(404).json({ error: 'No existe' });
+  const n = (estado) => get('SELECT count(*) AS n FROM drive_archivos WHERE project_id = ? AND estado = ?', req.params.id, estado).n;
+  res.json({ listo: driveReady(), email: driveEmail(), carpeta: p.drive_carpeta, importados: n('importado'), errores: all("SELECT nombre, error FROM drive_archivos WHERE project_id = ? AND estado = 'error' ORDER BY at DESC LIMIT 5", req.params.id) });
+});
+if (process.env.ACM_DRIVE === 'on' || (process.env.ACM_SCHEDULER !== 'off' && process.env.ACM_DRIVE !== 'off')) { setInterval(() => cicloDrive().catch((e) => console.error('drive:', e.message)), Number(process.env.ACM_DRIVE_MS) || 5 * 60e3); setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 45e3); }
 async function sendToEditor(r) {
   const base = (process.env.EDITOR_URL || '').replace(/\/+$/, '');
   if (!base) return;

@@ -38,6 +38,12 @@ export async function head(key) {
   try { const r = await s3().send(new HeadObjectCommand({ Bucket: B(), Key: key })); return { size: Number(r.ContentLength) || 0, type: r.ContentType || '' }; }
   catch (e) { if (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound') return null; throw e; }
 }
+// sube un archivo que ya está en el disco del servidor (lo que llega de Drive); hasta 5 GB en una sola subida
+export async function uploadFile(key, file, type = 'video/mp4') {
+  const size = fs.statSync(file).size;
+  await s3().send(new PutObjectCommand({ Bucket: B(), Key: key, Body: fs.createReadStream(file), ContentLength: size, ContentType: type }));
+  return size;
+}
 export const remove = (key) => s3().send(new DeleteObjectCommand({ Bucket: B(), Key: key }));
 export async function download(key, dest) {
   const r = await s3().send(new GetObjectCommand({ Bucket: B(), Key: key }));

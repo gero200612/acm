@@ -903,7 +903,7 @@ function crudoCard(r) {
     <a class="cd-thumb" href="${href}">${r.archived_at ? `${goneImg(r)}<span class="cd-gone${goneImg(r) ? ' over' : ''}">Video borrado</span>` : coverOf(r)}<span class="cd-tag">Crudo</span></a>
     <div class="cd-body">
       <a class="cd-title" href="${href}">${esc(r.descripcion || r.title)}</a>
-      <div class="cd-meta">${r.etiqueta ? `<span class="chip nodot">${icon('home', 12)} ${esc(r.etiqueta)}</span>` : ''}<span class="small muted">Subido ${esc(fecha)}</span></div>
+      <div class="cd-meta">${r.etiqueta ? `<span class="chip nodot">${icon('home', 12)} ${esc(r.etiqueta)}</span>` : ''}<span class="small muted">${r.origen === 'drive' ? 'De Drive' : 'Subido'} ${esc(fecha)}</span>${r.origen === 'drive' && !r.status && !T.total ? '<span class="chip nodot" title="Entró desde la carpeta de Drive: espera a que alguien lo mande al editor">Sin editar</span>' : ''}</div>
       <div class="cd-meta"><span class="small"><b>${nTxt(T.moments.length, 'momento', 'momentos')}</b> · <b>${nTxt(T.total, 'edición', 'ediciones')}</b>${ok ? ` · ${nTxt(ok, 'aprobada', 'aprobadas')}` : ''}</span></div>
       ${T.total ? `<div class="cd-eds">${T.moments.flatMap((m) => m.eds).concat(T.otras).slice(0, 9).map((e) => `<a class="cd-ed rv-${e.review}" href="#/p/${state.project.id}/reel/${e.id}" title="${esc(e.title)}">${coverOf(e)}</a>`).join('')}${T.total > 9 ? `<span class="small muted">+${T.total - 9}</span>` : ''}</div>` : ''}
     </div>
@@ -1832,6 +1832,8 @@ function projectSettings(p) {
       <label class="btn sm">${p.tiene_foto_dirigente ? 'Cambiar foto' : 'Subir foto'}<input type="file" id="foto-dir" accept="image/*" hidden></label>
       ${p.tiene_foto_dirigente ? '<span class="chip s-conectada">Cargada</span><button type="button" class="btn sm danger" data-act="foto-dir-del">Quitar</button>' : '<span class="small muted">Sin foto</span>'}</div>
       <span class="hint">Sirve para reconocerlo en el video. Se achica sola a menos de 300 KB (JPG, PNG o WebP, hasta 15 MB).</span></div>
+    <div class="aj-sep">Material</div>
+    <label class="field">Carpeta de Drive<input class="input" name="drive_carpeta" value="${p.drive_carpeta ? `https://drive.google.com/drive/folders/${esc(p.drive_carpeta)}` : ''}" placeholder="https://drive.google.com/drive/folders/…"><span class="hint" id="aj-drive">Los videos que suban ahí (y en sus subcarpetas) entran como crudos, sin mandarse al editor.</span></label>
     <div class="aj-sep">Campaña</div>
     <label class="field">Tipo de proyecto<select class="input" name="kind">${[['club', 'Club o institución'], ['politica', 'Política'], ['comercial', 'Comercial']].map(([v, t]) => `<option value="${v}" ${(p.kind || 'club') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <div class="field">Revisión de recortes<input type="hidden" name="review_mode" value="${p.review_mode === 'auto' ? 'auto' : 'manual'}">
@@ -2620,6 +2622,11 @@ function afterRender(r) {
     try { await api(`/api/projects/${state.project.id}/foto-dirigente`, { method: 'PUT', body: fd }); toast('Foto guardada'); await loadProject(state.project.id); render(); } catch (err) { fail(err); }
   });
   $('#project-form [name=photo]')?.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) $('#aj-av').innerHTML = `<img src="${URL.createObjectURL(f)}" alt="">`; });
+  if ($('#aj-drive') && state.me?.role === 'general') api(`/api/projects/${state.project.id}/drive`).then((d) => {
+    const h = $('#aj-drive'); if (!h) return;
+    h.textContent = !d.listo ? 'Falta cargar en el servidor la cuenta de servicio de Google (ACM_DRIVE_SA).'
+      : `Compartí la carpeta como lector con ${d.email}. Los videos (no las fotos) entran como crudos cada 5 minutos, sin mandarse al editor.${d.carpeta ? ` Traídos: ${d.importados}.` : ''}${d.errores.length ? ` Con error: ${d.errores.map((e) => `${e.nombre} (${e.error})`).join('; ')}.` : ''}`;
+  }).catch(() => {});
   const pf = $('#project-form');
   if (pf && r.view === 'project') wireKindDefaults(pf);
   if (pf && r.view === 'project') pf.addEventListener('submit', async (e) => {
