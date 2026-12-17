@@ -20,7 +20,7 @@ import { initTrace, traced, mask } from './trace.js';
 import { runBanco } from './banco.js';
 import { probe, review } from './mp4probe.js';
 import { verificarPublicadas } from './verificar-publicadas.js';
-import { driveReady, driveEmail, carpetaId, listarVideos, bajar as driveBajar } from './drive.js';
+import { driveReady, driveEmail, carpetaId, listarVideos, bajar as driveBajar, VIDEO_DRIVE } from './drive.js';
 import { r2Ready, uploadFile as r2UploadFile, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
 import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots, clipBase } from './rules.js';
 import { FIELDS, makeVault, publicFields, mergeFields, testConnection } from './connections.js';
@@ -878,7 +878,15 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
   const bad = circuitFields(data, p.kind); if (bad) return res.status(400).json({ error: bad });
   if (req.file) { rmFile(p.photo); data.photo = req.file.filename; }
   if ('territorio' in data) data.territorio = String(data.territorio || '').trim().slice(0, 200);
-  if ('drive_carpeta' in data) { const id = carpetaId(data.drive_carpeta); if (id === null) return res.status(400).json({ error: 'La carpeta de Drive va como link de la carpeta (drive.google.com/drive/folders/…)' }); data.drive_carpeta = id; }
+  if ('drive_carpeta' in data) {
+    // la cuenta de servicio lee lo que le compartan: solo un general elige la carpeta, y una carpeta es de un solo proyecto
+    if (req.user?.role !== 'general') { if (carpetaId(data.drive_carpeta) !== (p.drive_carpeta || '')) return res.status(403).json({ error: 'La carpeta de Drive la cambia un administrador general' }); delete data.drive_carpeta; }
+    else {
+      const id = carpetaId(data.drive_carpeta); if (id === null) return res.status(400).json({ error: 'La carpeta de Drive va como link de la carpeta (drive.google.com/drive/folders/…)' });
+      if (id && get('SELECT id FROM projects WHERE drive_carpeta = ? AND id != ?', id, p.id)) return res.status(400).json({ error: 'Esa carpeta de Drive ya está en otro proyecto' });
+      data.drive_carpeta = id;
+    }
+  }
   update('projects', p.id, data);
   if (data.drive_carpeta) setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 1000);
   res.json(projectSummary(get('SELECT * FROM projects WHERE id = ?', p.id)));
@@ -1235,7 +1243,7 @@ async function cicloDrive() {
       for (const v of videos) {
         const ya = get('SELECT estado, intentos FROM drive_archivos WHERE file_id = ?', v.id);
         if (ya && (ya.estado === 'importado' || ya.intentos >= 3)) continue;
-        if (v.size > MAX_UPLOAD) { run("INSERT OR REPLACE INTO drive_archivos (file_id, project_id, nombre, estado, error, intentos) VALUES (?, ?, ?, 'error', 'pesa más de 5 GB', 3)", v.id, p.id, v.name); continue; }
+        if (!(v.size > 0) || v.size > MAX_UPLOAD) { run("INSERT OR REPLACE INTO drive_archivos (file_id, project_id, nombre, estado, error, intentos) VALUES (?, ?, ?, 'error', ?, 3)", v.id, p.id, v.name, v.size > 0 ? 'pesa más de 5 GB' : 'Drive no dice cuánto pesa'); continue; }
         run("INSERT OR IGNORE INTO drive_archivos (file_id, project_id, nombre) VALUES (?, ?, ?)", v.id, p.id, v.name);
         try { await importarDeDrive(p.id, v); }
         catch (e) {
@@ -1247,9 +1255,9 @@ async function cicloDrive() {
   } finally { driveCorriendo = false; }
 }
 async function importarDeDrive(pid, v) {
-  const ext = (path.extname(v.name || '') || '.mp4').toLowerCase(), base = `p${pid}-${crypto.randomUUID()}${ext}`, tmp = path.join(UPLOADS, base);
+  const ext = (VIDEO_DRIVE.exec(v.name || '')?.[0] || '.mp4').toLowerCase(), base = `p${pid}-${crypto.randomUUID()}${ext}`, tmp = path.join(UPLOADS, base);
   try {
-    const size = await driveBajar(v.id, tmp);
+    const size = await driveBajar(v.id, tmp, MAX_UPLOAD);
     const m = probe(tmp) || {};
     let file = base, storage = 'local';
     if (r2Ready()) { await r2UploadFile(base, tmp, ext === '.mov' ? 'video/quicktime' : ext === '.webm' ? 'video/webm' : 'video/mp4'); storage = 'r2'; }

@@ -2,7 +2,7 @@
 // tal cual o en base64) compartida como lectora en esa carpeta. Solo lee: nunca cambia ni borra nada en el Drive.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 const BASE = () => (process.env.ACM_DRIVE_URL || 'https://www.googleapis.com').replace(/\/+$/, '');
@@ -70,9 +70,12 @@ export async function listarVideos(raiz, { maxCarpetas = 200 } = {}) {
 }
 
 // baja el archivo entero al disco (los videos de celular pesan cientos de MB: va en streaming)
-export async function bajar(id, destino) {
+export async function bajar(id, destino, tope) {
   const r = await fetch(`${BASE()}/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { headers: { authorization: `Bearer ${await token()}` }, signal: AbortSignal.timeout(60 * 60e3) });
   if (!r.ok || !r.body) throw new Error(`No se pudo bajar de Drive (${r.status})`);
-  await pipeline(Readable.fromWeb(r.body), fs.createWriteStream(destino));
+  if (Number(r.headers.get('content-length')) > tope) throw new Error('Pesa más de lo permitido');
+  let n = 0; // el tope se cuenta sobre lo que llega, no sobre lo que dice el listado
+  const contar = new Transform({ transform(c, _e, cb) { n += c.length; cb(n > tope ? new Error('Pesa más de lo permitido') : null, c); } });
+  await pipeline(Readable.fromWeb(r.body), contar, fs.createWriteStream(destino));
   return fs.statSync(destino).size;
 }
