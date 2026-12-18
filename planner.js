@@ -60,10 +60,14 @@ function scoreOf(ed, learnings, now) {
 // cada cuenta recibe solo lo de su público; una edición compartida («jovenes,mayores») va a las cuentas de cualquiera de los dos
 export const publicosDeReel = (v) => String(v || '').split(',').filter(Boolean);
 export const planFits = (a, ed) => !a.publico || !ed.publico || publicosDeReel(ed.publico).includes(a.publico);
+// los videos del narrador (Isi te cuenta, clip «narrador-…») salen solo lunes y jueves: uno que llega tarde espera al próximo de esos días
+export const DIAS_NARRADOR = [1, 4];
+export const esNarrado = (e) => String(e?.clip_id || '').startsWith('narrador-');
+export const diaDeNarrador = (date) => DIAS_NARRADOR.includes(new Date(`${String(date).slice(0, 10)}T12:00:00Z`).getUTCDay());
 export function planDay({ project, accounts = [], bank = [], existingPosts = [], learnings = {}, date, now, youtubeQuota = 100, activeProjects = 1, tz }) {
   const accs = accounts.filter((a) => a.status === 'conectada');
   const byId = new Map(accounts.map((a) => [a.id, a]));
-  const cand = bank.filter((e) => e.review === 'aprobado' && stillUsable(e, now, date))
+  const cand = bank.filter((e) => e.review === 'aprobado' && stillUsable(e, now, date) && (!esNarrado(e) || diaDeNarrador(date)))
     .map((e) => ({ e, score: scoreOf(e, learnings, now) }))
     .sort((a, b) => b.score - a.score || a.e.id - b.e.id).map((x) => x.e);
 

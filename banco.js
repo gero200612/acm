@@ -567,6 +567,16 @@ function cases(video, sim) {
       eq(clipBase('c9-1-p1~jovenes'), 'c9-1-p1', 'la base del clip');
       eq(clipBase('c9-1-3'), 'c9-1-3', 'un clip común queda igual');
     }],
+    ['Circuito', 'Planificador: un video del narrador (Isi) sale solo lunes o jueves; si llega tarde el jueves espera al lunes', async () => {
+      const accounts = [{ id: 1, network: 'instagram', status: 'conectada', posts_per_day: 3, publico: 'isi_te_cuenta' }];
+      const bank = [{ id: 1, clip_id: 'narrador-abc123', publico: 'isi_te_cuenta', review: 'aprobado', expires_at: '', recipe: null }];
+      eq(planDay({ accounts, bank, existingPosts: [], date: '2026-12-18', now: '2026-12-17 22:53' }).length, 0, 'viernes: nada');
+      eq(planDay({ accounts, bank, existingPosts: [], date: '2026-12-19', now: '2026-12-19 07:30' }).length, 0, 'sábado: nada');
+      eq(planDay({ accounts, bank, existingPosts: [], date: '2026-12-21', now: '2026-12-21 07:30' }).length, 1, 'lunes: sale');
+      eq(planDay({ accounts, bank, existingPosts: [], date: '2026-12-17', now: '2026-12-17 10:20' }).length, 1, 'jueves: sale');
+      const comun = [{ ...bank[0], clip_id: 'c9-1-3' }];
+      eq(planDay({ accounts, bank: comun, existingPosts: [], date: '2026-12-18', now: '2026-12-18 07:30' }).length, 1, 'un recorte común sale cualquier día');
+    }],
     ['Circuito', 'Planificador: 7 cuentas de IG y 21 recortes, 3 por cuenta, en horario y sin repetir edición', async () => {
       const { accounts, bank } = planFixture(7, 21, 1);
       const plan = planDay({ accounts, bank, existingPosts: [], date: '2026-12-01', now: '2026-12-01 07:30' });

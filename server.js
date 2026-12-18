@@ -28,7 +28,7 @@ import { makeState, readState, authUrl, exchange, oauthReady, redirectUri, PUBLI
 import { metaPublic, authorizePage, authorizeAds, MetaChoice } from './meta-connect.js';
 import { initAlerts, addAlert } from './alerts.js';
 import { flushAlerts, dailySummary, editorAtrasado, cuentaAlert, AUTH_ERROR, weeklyReport } from './notify.js';
-import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf, planFits, publicosDeReel } from './planner.js';
+import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf, planFits, publicosDeReel, diaDeNarrador } from './planner.js';
 import { initMetrics, readDue, weightsOf, WEIGHT_KEYS } from './metrics.js';
 import { initMarketing, marketingCycle, projectsToCycle } from './marketing.js';
 import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS, PORTADA_VARS_CHANGO, pesosDeRechazo } from './memory.js';
@@ -2330,16 +2330,18 @@ async function avisos() {
   try { await flushAlerts(db, { now: localNow() }); } catch (e) { console.error('avisos:', mask(e.message)); }
 }
 if (process.env.ACM_SCHEDULER !== 'off') { setInterval(avisos, 60e3); setTimeout(avisos, 20e3); }
-// narrador (Isi te cuenta): lunes y jueves desde las 10:00 (hora local) pide un video al editor por cada «proyecto:público» de
-// ACM_NARRADOR (ej. «3:isi_te_cuenta»); sin la variable no corre. Una vez por día: si ese día ya hay un video del narrador, no repite.
-const narradoEl = new Set();
+// narrador (Isi te cuenta): lunes y jueves de 10:00 a 20:00 (hora local) pide un video al editor por cada «proyecto:público» de
+// ACM_NARRADOR (ej. «3:isi_te_cuenta»); sin la variable no corre. Una vez por día: el pedido queda en la base (narrador_pedidos),
+// así un reinicio de ACM o un video borrado no lo hacen pedir otro (17/12/2026: un deploy a las 22:41 pidió uno nuevo que salió el viernes).
+// Después de las 20:00 no pide: el video tarda ~20 min y el planificador solo lo publica lunes o jueves (planner.js, diaDeNarrador).
+db.exec('CREATE TABLE IF NOT EXISTS narrador_pedidos (dia TEXT NOT NULL, par TEXT NOT NULL, at TEXT DEFAULT (datetime(\'now\')), PRIMARY KEY (dia, par))');
 async function narradorDelDia() {
-  const now = localNow(), day = now.slice(0, 10);
-  if (now.slice(11, 16) < '10:00' || ![1, 4].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) return;
+  const now = localNow(), day = now.slice(0, 10), hm = now.slice(11, 16);
+  if (hm < '10:00' || hm >= '20:00' || !diaDeNarrador(day)) return;
   for (const par of String(process.env.ACM_NARRADOR || '').split(',').map((s) => s.trim()).filter(Boolean)) {
-    const [pid, publico] = par.split(':'), clave = `${day}:${par}`;
-    if (narradoEl.has(clave) || !(Number(pid) > 0) || !publico) continue;
-    narradoEl.add(clave);
+    const [pid, publico] = par.split(':');
+    if (!(Number(pid) > 0) || !publico) continue;
+    if (!run('INSERT OR IGNORE INTO narrador_pedidos (dia, par) VALUES (?, ?)', day, par).changes) continue;
     if (get("SELECT 1 FROM reels WHERE project_id = ? AND clip_id LIKE 'narrador-%' AND publico = ? AND substr(created_at, 1, 10) >= ?", Number(pid), publico, day)) continue;
     try { await pedirNarrado(Number(pid), publico); console.log(`narrador: pedido para ${par}`); } catch (e) { console.error(`narrador ${par}:`, e.message); }
   }
