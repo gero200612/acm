@@ -22,5 +22,5 @@ Decisiones:
 - [x] server.js: columna drive_carpeta, tabla drive_archivos, ciclo cada 5 min, crudo sin editor
 - [x] app.js: campo en Ajustes y marca «De Drive · sin editar» en la tarjeta
 - [x] Prueba local contra un Drive simulado (la subida a R2 no se probó en local)
-- [ ] Cuenta de servicio creada y compartida en la carpeta (Gero)
-- [ ] ACM_DRIVE_SA en el servidor acm y carpeta cargada en Posse
+- [x] Cuenta de servicio creada y compartida en la carpeta (Gero) — acm-drive@acm-drive-518100 (proyecto ACM Drive), Lector
+- [x] ACM_DRIVE_SA en el servidor acm y carpeta cargada en Posse — 17/12, primer crudo importado (id 74)
