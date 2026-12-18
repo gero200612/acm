@@ -24,3 +24,11 @@ Decisiones:
 - [x] Prueba local contra un Drive simulado (la subida a R2 no se probó en local)
 - [x] Cuenta de servicio creada y compartida en la carpeta (Gero) — acm-drive@acm-drive-518100 (proyecto ACM Drive), Lector
 - [x] ACM_DRIVE_SA en el servidor acm y carpeta cargada en Posse — 17/12, primer crudo importado (id 74)
+
+## Cambio 18/12: un crudo por día de grabación
+
+Gero: cada carpeta de Drive es un día de grabación; las tomas sueltas (5-25 s) no daban momentos. Ahora:
+
+- [x] Cada carpeta (la raíz o cada carpeta de primer nivel) es un día: sus tomas se bajan, se pasan a 1080×1920 y se pegan en un solo crudo «Día <carpeta>»
+- [x] Se arma cuando la carpeta lleva ACM_DRIVE_ESPERA_MIN (30) minutos sin archivos nuevos; lo que llegue después sale como «parte 2»
+- [x] Los crudos sueltos de Drive nunca editados se borran al juntarlos (los originales siguen en Drive)

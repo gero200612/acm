@@ -51,7 +51,9 @@ async function api(ruta, q) {
 
 // todos los videos de la carpeta y de sus subcarpetas (a lo ancho, con tope para no perderse en árboles enormes)
 export async function listarVideos(raiz, { maxCarpetas = 200 } = {}) {
-  const out = [], vistas = new Set(), cola = [{ id: raiz, ruta: '' }];
+  // el nombre de la carpeta raíz: es el nombre del día de grabación de lo que está suelto adentro (p. ej. «14/12»)
+  const nombreRaiz = (await api(`files/${encodeURIComponent(raiz)}`, { fields: 'name', supportsAllDrives: 'true' }).catch(() => ({}))).name || '';
+  const out = [], vistas = new Set(), cola = [{ id: raiz, ruta: '', dia: { id: raiz, nombre: nombreRaiz } }];
   while (cola.length && vistas.size < maxCarpetas) {
     const c = cola.shift();
     if (vistas.has(c.id)) continue;
@@ -60,8 +62,9 @@ export async function listarVideos(raiz, { maxCarpetas = 200 } = {}) {
     do {
       const j = await api('files', { q: `'${c.id}' in parents and trashed = false`, fields: 'nextPageToken, files(id, name, mimeType, size, md5Checksum, createdTime)', pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', ...(pageToken ? { pageToken } : {}) });
       for (const f of j.files || []) {
-        if (f.mimeType === CARPETA) cola.push({ id: f.id, ruta: c.ruta ? `${c.ruta}/${f.name}` : f.name });
-        else if (VIDEO_DRIVE.test(f.name || '') || String(f.mimeType || '').startsWith('video/')) out.push({ ...f, size: Number(f.size) || 0, carpeta: c.ruta });
+        // el día: lo suelto en la raíz es de la raíz; cada carpeta de primer nivel es un día y lo de adentro se suma a ese día
+        if (f.mimeType === CARPETA) cola.push({ id: f.id, ruta: c.ruta ? `${c.ruta}/${f.name}` : f.name, dia: c.id === raiz ? { id: f.id, nombre: f.name } : c.dia });
+        else if (VIDEO_DRIVE.test(f.name || '') || String(f.mimeType || '').startsWith('video/')) out.push({ ...f, size: Number(f.size) || 0, carpeta: c.ruta, carpeta_id: c.dia.id, carpeta_nombre: c.dia.nombre });
       }
       pageToken = j.nextPageToken || '';
     } while (pageToken);
