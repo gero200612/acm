@@ -102,6 +102,7 @@ const ADMIN_GLOBAL = [['GET', /^\/api\/(projects|overview|storage|clock|oauth|ag
 // Lo único que puede hacer una sombra (además, todo dentro de su proyecto): subir crudos y mirar el calendario.
 const SOMBRA = [
   ['GET', /^\/api\/reels\/\d+\/descargar$/], // bajar el original de un crudo (todos los usuarios del dirigente)
+  ['POST', /^\/api\/reels\/\d+\/empezar-edicion$/], // mandar al editor un crudo de Drive que nunca se editó (la ruta lo limita a eso)
   ['GET', /^\/api\/(projects|storage|me|session)$/],
   ['GET', /^\/api\/projects\/\d+$/],
   ['GET', /^\/api\/projects\/\d+\/(reels|posts|accounts)$/], // el calendario: solo mirar, sin números
@@ -157,7 +158,7 @@ export const scopeOf = (user) => (user.role === 'general' ? null : [user.project
 // Lo que ve el equipo de contenido (sombra o editor) de su proyecto: nada de números (padrón, pauta, cuentas, publicaciones).
 export const sombraProject = (p) => ({ id: p.id, name: p.name, role: p.role, org: p.org, color: p.color, photo: p.photo, review_mode: p.review_mode, review_pending: p.review_pending, kind: p.kind,
   publicos: (Array.isArray(p.publicos) ? p.publicos : []).map(({ clave, nombre }) => ({ clave, nombre })) }); // para elegir el público al subir un crudo
-export const sombraReel = (r) => ({ id: r.id, title: r.title, kind: r.kind, file: r.file, preview: r.preview, cover: r.cover, size: r.size, duration: r.duration, status: r.status, status_detail: r.status_detail, created_at: r.created_at, source_id: r.source_id, etiqueta: r.etiqueta, publico: r.publico, descripcion: r.descripcion, buscar: r.buscar });
+export const sombraReel = (r) => ({ id: r.id, title: r.title, kind: r.kind, file: r.file, preview: r.preview, cover: r.cover, size: r.size, duration: r.duration, status: r.status, status_detail: r.status_detail, created_at: r.created_at, source_id: r.source_id, etiqueta: r.etiqueta, publico: r.publico, descripcion: r.descripcion, buscar: r.buscar, origen: r.origen });
 
 // ---------- rutas de usuarios ----------
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -807,6 +807,7 @@ function crudoEstado(r) {
     if (r.publicadas) p.push(`${r.publicadas} ${r.publicadas === 1 ? 'publicada' : 'publicadas'}`); else if (r.aprobadas) p.push(`${r.aprobadas} ${r.aprobadas === 1 ? 'aprobada' : 'aprobadas'}`); else if (r.pendientes) p.push('esperan aprobación');
     return [r.publicadas ? 's-conectada' : 'nodot', p.join(' · ')];
   }
+  if (r.origen === 'drive' && !r.status) return ['nodot', 'Sin editar'];
   return ['nodot', CRUDO_ESTADO[r.status] || 'En el editor'];
 }
 // ---------- Subir crudos (lo que ve una sombra): solo la subida y en qué va cada crudo, sin números ----------
@@ -818,8 +819,8 @@ function crudosView() {
   const item = (r) => { const [c, t] = crudoEstado(r); return `<li class="cr-item">
       <span class="cr-thumb">${r.cover ? `<img src="/media/${esc(r.cover)}" alt="" loading="lazy">` : `<video src="${esc(vsrc(r))}#t=1" preload="metadata" muted playsinline></video>`}</span>
       <div class="cr-body"><b class="cr-title">${esc(r.descripcion || r.title)}</b>
-        <span class="cr-meta">${r.etiqueta ? `<span class="chip nodot">${icon('home', 12)} ${esc(r.etiqueta)}</span>` : ''}${r.publico ? `<span class="chip nodot">Para ${esc(pubName(r.publico))}</span>` : ''}<span class="small muted">Subido ${esc(fecha(r))}</span></span>
-        <span class="chip ${c} cr-state" ${r.status_detail ? `title="${esc(r.status_detail)}"` : ''}>${esc(t)}</span></div></li>`; };
+        <span class="cr-meta">${r.etiqueta ? `<span class="chip nodot">${icon('home', 12)} ${esc(r.etiqueta)}</span>` : ''}${r.publico ? `<span class="chip nodot">Para ${esc(pubName(r.publico))}</span>` : ''}<span class="small muted">${r.origen === 'drive' ? 'De Drive' : 'Subido'} ${esc(fecha(r))}</span></span>
+        <span class="chip ${c} cr-state" ${r.status_detail ? `title="${esc(r.status_detail)}"` : ''}>${esc(t)}</span>${r.origen === 'drive' && !r.status && !r.ediciones ? `<button class="btn sm primary" data-act="crudo-empezar" data-id="${r.id}">Empezar a editar</button>` : ''}</div></li>`; };
   const list = state.reels.length ? `<ul class="cr-list">${state.reels.map(item).join('')}</ul>` : '<p class="muted cr-empty">Todavía no subiste crudos. Cuando subas uno, acá vas a ver en qué va.</p>';
   return `<div class="cr-page">
     <label class="cr-band" id="drop"><input type="file" id="reel-input" accept="video/*" multiple hidden>
@@ -899,6 +900,7 @@ const nTxt = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 function crudoCard(r) {
   const gen = state.me?.role === 'general', T = crudoTree(r), st = r.status === 'error' ? 's-error' : 'nodot', fecha = cuando(new Date(String(r.created_at || '').replace(' ', 'T') + 'Z'));
   const href = `#/p/${state.project.id}/reel/${r.id}`, ok = state.reels.filter((x) => x.source_id === r.id && x.review === 'aprobado').length;
+  const empezar = r.origen === 'drive' && !r.status && !T.total && !r.archived_at; // de Drive y nunca editado: cualquiera del proyecto lo arranca
   return `<article class="cd ${selOn() && state.sel.has(r.id) ? 'sel' : ''}" data-id="${r.id}">
     <a class="cd-thumb" href="${href}">${r.archived_at ? `${goneImg(r)}<span class="cd-gone${goneImg(r) ? ' over' : ''}">Video borrado</span>` : coverOf(r)}<span class="cd-tag">Crudo</span></a>
     <div class="cd-body">
@@ -907,7 +909,7 @@ function crudoCard(r) {
       <div class="cd-meta"><span class="small"><b>${nTxt(T.moments.length, 'momento', 'momentos')}</b> · <b>${nTxt(T.total, 'edición', 'ediciones')}</b>${ok ? ` · ${nTxt(ok, 'aprobada', 'aprobadas')}` : ''}</span></div>
       ${T.total ? `<div class="cd-eds">${T.moments.flatMap((m) => m.eds).concat(T.otras).slice(0, 9).map((e) => `<a class="cd-ed rv-${e.review}" href="#/p/${state.project.id}/reel/${e.id}" title="${esc(e.title)}">${coverOf(e)}</a>`).join('')}${T.total > 9 ? `<span class="small muted">+${T.total - 9}</span>` : ''}</div>` : ''}
     </div>
-    <div class="cd-acts" style="--n:${gen ? 4 : 2}"><a class="btn sm" href="${href}">Ver momentos</a><a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a>${gen ? `<button class="btn sm" data-act="crudo-editar" data-id="${r.id}" title="Si el editor estaba apagado cuando se subió, si quedó trabado o para editarlo de nuevo">Mandar al editor</button><button class="btn sm danger" data-act="crudo-borrar-versiones" data-id="${r.id}" title="Borra todas las ediciones de este crudo para rehacerlas de cero">Borrar versiones</button>` : ''}</div>
+    <div class="cd-acts" style="--n:${(gen ? 4 : 2) + (empezar ? 1 : 0)}">${empezar ? `<button class="btn sm primary" data-act="crudo-empezar" data-id="${r.id}" title="Lo manda al editor para que arme las versiones">Empezar a editar</button>` : ''}<a class="btn sm" href="${href}">Ver momentos</a><a class="btn sm" href="/api/reels/${r.id}/descargar" download title="Bajar el video original">Descargar</a>${gen ? `<button class="btn sm" data-act="crudo-editar" data-id="${r.id}" title="Si el editor estaba apagado cuando se subió, si quedó trabado o para editarlo de nuevo">Mandar al editor</button><button class="btn sm danger" data-act="crudo-borrar-versiones" data-id="${r.id}" title="Borra todas las ediciones de este crudo para rehacerlas de cero">Borrar versiones</button>` : ''}</div>
     <div class="cd-top"><span class="chip ${st} ${edActivo(r) ? 'ed-live' : ''}" data-st="${r.id}" ${r.status_detail ? `title="${esc(r.status_detail)}"` : ''}>${esc(CRUDO_ESTADO[r.status] || 'En el editor')}${edActivo(r) && r.status_detail ? ` · ${esc(r.status_detail)}` : ''}</span></div>${selMark(r)}</article>`;
 }
 // Seleccionar varios: en ese modo cada tarjeta tiene una casilla (y toda la tarjeta marca/desmarca) en vez del tacho.
@@ -2875,6 +2877,10 @@ document.addEventListener('click', async (e) => {
         if (clave == null) break;
         el.disabled = true;
         try { const r = await api(`/api/reels/${el.dataset.id}/borrar-versiones`, { method: 'POST', body: { clave } }); toast(`${r.borrados} ${r.borrados === 1 ? 'versión borrada' : 'versiones borradas'}`); await loadProject(state.project.id); } catch (err) { fail(err); }
+        render(); break; }
+      case 'crudo-empezar': {
+        el.disabled = true;
+        try { await api(`/api/reels/${el.dataset.id}/empezar-edicion`, { method: 'POST' }); toast('Mandado al editor'); await loadProject(state.project.id); } catch (err) { fail(err); }
         render(); break; }
       case 'crudo-editar': {
         const clave = await promptBox('Mandar al editor', 'Escribí la clave para mandarlo al editor.', 'Mandar', { type: 'password' });

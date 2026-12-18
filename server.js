@@ -1232,6 +1232,17 @@ app.post('/api/reels/:id/editar', async (req, res) => {
   run("UPDATE reels SET status = 'en_cola', status_detail = '', status_at = datetime('now') WHERE id = ?", r.id);
   try { await sendToEditor(r); res.json({ ok: true }); } catch (e) { res.status(502).json({ error: `No pudimos mandarlo al editor: ${mask(e.message).slice(0, 200)}` }); }
 });
+// «Empezar a editar» un crudo que entró desde Drive y nunca se editó: lo puede tocar cualquiera del proyecto y sin clave
+// (la clave de /editar es para re-mandar; acá es la primera vez). Se marca en cola de forma atómica: dos clics no lo mandan dos veces.
+app.post('/api/reels/:id/empezar-edicion', async (req, res) => {
+  const r = get("SELECT * FROM reels WHERE id = ? AND kind = 'crudo' AND archived_at = '' AND origen = 'drive'", req.params.id);
+  if (!r) return res.status(404).json({ error: 'No existe ese crudo de Drive' });
+  if (r.status || get('SELECT 1 FROM reels WHERE source_id = ?', r.id)) return res.status(409).json({ error: 'Ese crudo ya se mandó al editor' });
+  if (!(process.env.EDITOR_URL || '').trim()) return res.status(409).json({ error: 'El editor no está conectado (falta EDITOR_URL)' });
+  if (!run("UPDATE reels SET status = 'en_cola', status_detail = '', status_at = datetime('now') WHERE id = ? AND status = ''", r.id).changes)
+    return res.status(409).json({ error: 'Ese crudo ya se mandó al editor' });
+  try { await sendToEditor(r); res.json({ ok: true }); } catch (e) { res.status(502).json({ error: `No pudimos mandarlo al editor: ${mask(e.message).slice(0, 200)}` }); }
+});
 // Drive de crudos: cada 5 min trae los videos nuevos de la carpeta de Drive de cada proyecto. Entran como crudo SIN
 // mandarse al editor (estado vacío): esperan a que alguien toque «Mandar al editor». Va de a uno para no llenar el disco.
 let driveCorriendo = false;
