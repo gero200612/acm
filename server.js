@@ -1253,6 +1253,9 @@ app.post('/api/reels/:id/empezar-edicion', async (req, res) => {
 // si después suben más a esa carpeta, salen como «parte 2». No se manda al editor: espera «Empezar a editar».
 const DRIVE_ESPERA_MS = Math.max(0, Number(process.env.ACM_DRIVE_ESPERA_MIN ?? 30)) * 60e3;
 const DIA_TOPE = 60 * 1024 ** 3; // lo que se baja de un día a la vez
+const TOMA_MAX_S = 20 * 60, DIA_MAX_S = 3 * 3600; // tope de duración: un archivo chico pero larguísimo no llena el disco al convertirlo
+// un reinicio a mitad de un día deja su carpeta de trabajo: se limpia al arrancar
+try { for (const f of fs.readdirSync(UPLOADS)) if (/^dia-[0-9a-f-]{36}$/.test(f)) fs.rmSync(path.join(UPLOADS, f), { recursive: true, force: true }); } catch {}
 let driveCorriendo = false;
 async function cicloDrive() {
   if (driveCorriendo || !driveReady()) return;
@@ -1291,7 +1294,7 @@ async function normalizarToma(src, dst) {
   await correr('nice', ['-n', '10', 'ffmpeg', '-v', 'error', '-y', ...entradaSegura(src, fmt), ...(audio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
     '-map', '0:v:0', '-map', audio ? '0:a:0' : '1:a:0', ...(audio ? [] : ['-shortest']),
     '-vf', 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-threads', '4', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', dst]);
+    '-t', String(TOMA_MAX_S), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-threads', '4', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', dst]);
 }
 async function armarDia(pid, carpeta, vs) {
   const nombre = String(vs[0].carpeta_nombre || vs[0].carpeta || 'sin nombre').slice(0, 60);
@@ -1301,15 +1304,17 @@ async function armarDia(pid, carpeta, vs) {
   console.log(`drive: armando el día «${nombre}» (p${pid}) con ${vs.length} tomas`);
   try {
     const partes = [], usadas = [];
-    let bajado = 0;
+    let bajado = 0, segundos = 0, armado = 0;
     for (const [i, v] of vs.entries()) {
-      if (bajado + v.size > DIA_TOPE) break; // lo que no entra queda para la próxima vuelta («parte 2»)
+      // lo que no entra queda para la próxima vuelta («parte 2»): se cuenta lo bajado, lo convertido y la duración
+      if (bajado + v.size > DIA_TOPE || armado > DIA_TOPE || segundos >= DIA_MAX_S) break;
       run('INSERT OR IGNORE INTO drive_archivos (file_id, project_id, nombre) VALUES (?, ?, ?)', v.id, pid, v.name);
       const crudo = path.join(dir, `t${i}`), lista = path.join(dir, `t${i}.mp4`);
       try {
         await driveBajar(v.id, crudo, MAX_UPLOAD);
         bajado += v.size;
         await normalizarToma(crudo, lista);
+        armado += fs.statSync(lista).size; segundos += probe(lista)?.duration || 0;
         partes.push(lista); usadas.push(v);
       } catch (e) {
         run("UPDATE drive_archivos SET estado = 'error', error = ?, intentos = intentos + 1, at = datetime('now') WHERE file_id = ?", mask(e.message).slice(0, 300), v.id);
@@ -1338,8 +1343,13 @@ async function armarDia(pid, carpeta, vs) {
       if (s) sueltas.push(s);
     }
     if (sueltas.length) await borrarReels(sueltas, null, 'drive: juntado en el día');
+    vs = []; // armado: el catch de abajo ya no cuenta intentos
     encolarVistas([{ id: dia }]);
     console.log(`drive: «${titulo}» listo (p${pid}): ${usadas.length} tomas, ${Math.round(m.duration || 0)} s; ${sueltas.length} crudos sueltos juntados, sin mandar al editor`);
+  } catch (e) {
+    // si el día entero falla (pegar, subir a R2…), cuenta como intento de cada toma: a los 3 se deja de reintentar
+    for (const v of vs) run("INSERT INTO drive_archivos (file_id, project_id, nombre, estado, error, intentos) VALUES (?, ?, ?, 'error', ?, 1) ON CONFLICT(file_id) DO UPDATE SET estado = 'error', error = excluded.error, intentos = intentos + 1, at = datetime('now')", v.id, pid, v.name, mask(e.message).slice(0, 300));
+    throw e;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 // lo que muestra Ajustes: si la cuenta de servicio está cargada, con qué mail compartir y cómo va la carpeta
