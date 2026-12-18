@@ -1255,6 +1255,8 @@ const DRIVE_ESPERA_MS = Math.max(0, Number(process.env.ACM_DRIVE_ESPERA_MIN ?? 3
 const DIA_TOPE = 60 * 1024 ** 3; // lo que se baja de un día a la vez
 const TOMA_MAX_S = 20 * 60, DIA_MAX_S = 3 * 3600; // tope de duración: un archivo chico pero larguísimo no llena el disco al convertirlo
 // un reinicio a mitad de un día deja su carpeta de trabajo: se limpia al arrancar
+// (18/12) las tomas que fallaron por el audio espacial del iPhone se reintentan: ya se elige una pista legible
+try { run("UPDATE drive_archivos SET intentos = 0, estado = '' WHERE estado = 'error' AND error LIKE '%codec none%'"); } catch {}
 try { for (const f of fs.readdirSync(UPLOADS)) if (/^dia-[0-9a-f-]{36}$/.test(f)) fs.rmSync(path.join(UPLOADS, f), { recursive: true, force: true }); } catch {}
 let driveCorriendo = false;
 async function cicloDrive() {
@@ -1282,17 +1284,21 @@ async function cicloDrive() {
     }
   } finally { driveCorriendo = false; }
 }
-const tieneAudio = (src, fmt) => new Promise((resolve) => {
-  const pr = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0', ...entradaSegura(src, fmt).filter((x) => x !== '-i')], { stdio: ['ignore', 'pipe', 'ignore'] });
-  let o = ''; pr.stdout.on('data', (d) => { o += d; }); pr.on('error', () => resolve(false)); pr.on('close', () => resolve(o.trim() !== ''));
+// la primera pista de audio que ffmpeg sabe leer (los MOV del iPhone traen además audio espacial de Apple, que no):
+// devuelve su número entre las de audio (0:a:N) o -1 si no hay ninguna → va silencio
+const AUDIO_LEGIBLE = /^(aac|mp3|mp2|opus|vorbis|flac|alac|ac3|eac3|pcm_\w+)$/;
+const pistaAudio = (src, fmt) => new Promise((resolve) => {
+  const pr = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', ...entradaSegura(src, fmt).filter((x) => x !== '-i')], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let o = ''; pr.stdout.on('data', (d) => { o += d; }); pr.on('error', () => resolve(-1));
+  pr.on('close', () => resolve(o.split('\n').map((x) => x.trim()).filter(Boolean).findIndex((c) => AUDIO_LEGIBLE.test(c))));
 });
 // una toma → MP4 vertical 1080×1920 a 30 cps con audio estéreo (si no tiene, silencio): todas iguales, se pegan sin recodificar
 async function normalizarToma(src, dst) {
   const fmt = formatoSeguro(src);
   if (!fmt) throw new Error('no es un video MP4/MOV/WebM');
-  const audio = await tieneAudio(src, fmt);
+  const n = await pistaAudio(src, fmt), audio = n >= 0;
   await correr('nice', ['-n', '10', 'ffmpeg', '-v', 'error', '-y', ...entradaSegura(src, fmt), ...(audio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
-    '-map', '0:v:0', '-map', audio ? '0:a:0' : '1:a:0', ...(audio ? [] : ['-shortest']),
+    '-map', '0:v:0', '-map', audio ? `0:a:${n}` : '1:a:0', ...(audio ? [] : ['-shortest']),
     '-vf', 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p',
     '-t', String(TOMA_MAX_S), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-threads', '4', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', dst]);
 }
