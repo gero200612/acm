@@ -760,6 +760,9 @@ function limpiarPublicos(v) {
   const out = l.map((x) => { const tipo = ESTILO_POR_TIPO[x?.tipo] ? x.tipo : ''; const manual = estiloDe(x?.estilo); return { nombre: String(x?.nombre || '').trim().slice(0, 40), descripcion: String(x?.descripcion || '').trim().slice(0, 400), tipo, estilo: Object.keys(manual).length ? manual : (tipo ? ESTILO_POR_TIPO[tipo] : {}) }; }).filter((x) => x.nombre).map((x) => ({ clave: claveDe(x.nombre), ...x }));
   return new Set(out.map((x) => x.clave)).size === out.length && out.every((x) => x.clave) ? out : null;
 }
+// Los videos del narrador (Isi) no se muestran en ninguna pantalla de ACM (Gero, 17/12/2026): se programan y publican igual.
+const SIN_ISI = (a = 'r') => `COALESCE(${a}.clip_id, '') NOT LIKE 'narrador-%'`;
+const POST_SIN_ISI = (a = 'p') => `${a}.reel_id NOT IN (SELECT id FROM reels WHERE clip_id LIKE 'narrador-%')`;
 const publicosDe = (pid) => { try { return JSON.parse(get('SELECT publicos FROM projects WHERE id = ?', pid)?.publicos || '[]'); } catch { return []; } };
 // valida tipo, redes con pauta y modo de revisión; devuelve el motivo del error o '' (y normaliza ads_networks a JSON)
 function circuitFields(d, kindBefore) {
@@ -809,10 +812,10 @@ function projectSummary(full) {
     ads_blocked: parseObj(p.ads_blocked),
     accounts: c('SELECT count(*) n FROM accounts WHERE project_id = ?'),
     accounts_live: c("SELECT count(*) n FROM accounts WHERE project_id = ? AND status = 'conectada'"),
-    reels: c('SELECT count(*) n FROM reels WHERE project_id = ?'),
-    scheduled: c("SELECT count(*) n FROM posts WHERE project_id = ? AND status = 'programado'"),
-    published: c("SELECT count(*) n FROM posts WHERE project_id = ? AND status = 'publicado'"),
-    review_pending: c("SELECT count(DISTINCT clip_id) n FROM reels WHERE project_id = ? AND clip_id IS NOT NULL AND review = 'pendiente'"),
+    reels: c(`SELECT count(*) n FROM reels r WHERE project_id = ? AND ${SIN_ISI()}`),
+    scheduled: c(`SELECT count(*) n FROM posts p WHERE project_id = ? AND status = 'programado' AND ${POST_SIN_ISI()}`),
+    published: c(`SELECT count(*) n FROM posts p WHERE project_id = ? AND status = 'publicado' AND ${POST_SIN_ISI()}`),
+    review_pending: c(`SELECT count(DISTINCT clip_id) n FROM reels r WHERE project_id = ? AND clip_id IS NOT NULL AND review = 'pendiente' AND ${SIN_ISI()}`),
     pauta: get('SELECT * FROM pauta WHERE project_id = ?', p.id) || null,
   };
 }
@@ -824,11 +827,11 @@ app.get('/api/overview', (req, res) => {
   res.json({
     upcoming: all(`SELECT p.id, p.scheduled_at, p.status, p.project_id, pr.name AS project, pr.color, r.title AS reel_title, a.network, a.handle
       FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id JOIN projects pr ON pr.id = p.project_id
-      WHERE p.status IN ('programado', 'publicando') AND p.scheduled_at >= ? ORDER BY p.scheduled_at LIMIT 14`, localNow(-60)),
-    upcoming14: all(`SELECT project_id, scheduled_at FROM posts WHERE scheduled_at >= ? AND scheduled_at < ?`, localNow().slice(0, 10), localNow(14 * 1440).slice(0, 10)),
+      WHERE p.status IN ('programado', 'publicando') AND ${SIN_ISI()} AND p.scheduled_at >= ? ORDER BY p.scheduled_at LIMIT 14`, localNow(-60)),
+    upcoming14: all(`SELECT project_id, scheduled_at FROM posts p WHERE scheduled_at >= ? AND scheduled_at < ? AND ${POST_SIN_ISI()}`, localNow().slice(0, 10), localNow(14 * 1440).slice(0, 10)),
     networks: all(`SELECT network, count(*) AS total, sum(status = 'conectada') AS live, sum(CASE WHEN status = 'conectada' THEN followers ELSE 0 END) AS followers FROM accounts GROUP BY network`),
     byProject: all(`SELECT project_id, network, count(*) AS n FROM accounts GROUP BY project_id, network`),
-    next: all(`SELECT project_id, min(scheduled_at) AS at FROM posts WHERE status = 'programado' AND scheduled_at >= ? GROUP BY project_id`, localNow()),
+    next: all(`SELECT project_id, min(scheduled_at) AS at FROM posts p WHERE status = 'programado' AND scheduled_at >= ? AND ${POST_SIN_ISI()} GROUP BY project_id`, localNow()),
   });
 });
 
@@ -837,11 +840,11 @@ function overviewOf(pid) {
   return {
     upcoming: all(`SELECT p.id, p.scheduled_at, p.status, p.project_id, pr.name AS project, pr.color, r.title AS reel_title, a.network, a.handle
       FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id JOIN projects pr ON pr.id = p.project_id
-      WHERE p.project_id = ? AND a.aislada = 0 AND p.status IN ('programado', 'publicando') AND p.scheduled_at >= ? ORDER BY p.scheduled_at LIMIT 14`, pid, localNow(-60)),
-    upcoming14: all('SELECT project_id, scheduled_at FROM posts WHERE project_id = ? AND scheduled_at >= ? AND scheduled_at < ?', pid, localNow().slice(0, 10), localNow(14 * 1440).slice(0, 10)),
+      WHERE p.project_id = ? AND a.aislada = 0 AND ${SIN_ISI()} AND p.status IN ('programado', 'publicando') AND p.scheduled_at >= ? ORDER BY p.scheduled_at LIMIT 14`, pid, localNow(-60)),
+    upcoming14: all(`SELECT project_id, scheduled_at FROM posts p WHERE project_id = ? AND scheduled_at >= ? AND scheduled_at < ? AND ${POST_SIN_ISI()}`, pid, localNow().slice(0, 10), localNow(14 * 1440).slice(0, 10)),
     networks: all(`SELECT network, count(*) AS total, sum(status = 'conectada') AS live, sum(CASE WHEN status = 'conectada' THEN followers ELSE 0 END) AS followers FROM accounts WHERE project_id = ? AND aislada = 0 GROUP BY network`, pid),
     byProject: all('SELECT project_id, network, count(*) AS n FROM accounts WHERE project_id = ? AND aislada = 0 GROUP BY project_id, network', pid),
-    next: all(`SELECT project_id, min(scheduled_at) AS at FROM posts WHERE project_id = ? AND status = 'programado' AND scheduled_at >= ? GROUP BY project_id`, pid, localNow()),
+    next: all(`SELECT project_id, min(scheduled_at) AS at FROM posts p WHERE project_id = ? AND status = 'programado' AND scheduled_at >= ? AND ${POST_SIN_ISI()} GROUP BY project_id`, pid, localNow()),
   };
 }
 
@@ -1092,7 +1095,7 @@ app.delete('/api/accounts/:id', (req, res) => { run('DELETE FROM accounts WHERE 
 
 // reels
 app.get('/api/projects/:id/reels', (req, res) => {
-  const R = all(`SELECT r.*, (SELECT count(*) FROM posts WHERE reel_id = r.id) AS posts FROM reels r WHERE project_id = ? ORDER BY created_at DESC`, req.params.id);
+  const R = all(`SELECT r.*, (SELECT count(*) FROM posts WHERE reel_id = r.id) AS posts FROM reels r WHERE project_id = ? AND ${SIN_ISI()} ORDER BY created_at DESC`, req.params.id);
   // la sombra ve solo los crudos que se subieron, sin publicaciones ni números
   if (!isContent(req.user)) return res.json(R);
   // el equipo de contenido ve en qué va cada crudo: cuántas ediciones salieron, cuántas se aprobaron y cuántas ya se publicaron (sin números de redes)
@@ -1407,7 +1410,7 @@ app.get('/api/projects/:id/plan', (req, res) => {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : localNow().slice(0, 10);
   res.json(all(`SELECT p.id, p.reel_id, p.account_id, p.scheduled_at, p.status, r.title AS reel_title, a.network, a.handle
     FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
-    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND r.kind = 'listo' AND r.clip_id IS NOT NULL AND substr(p.scheduled_at, 1, 10) = ? ORDER BY p.scheduled_at, p.id`, req.params.id, day));
+    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND r.kind = 'listo' AND r.clip_id IS NOT NULL AND ${SIN_ISI()} AND substr(p.scheduled_at, 1, 10) = ? ORDER BY p.scheduled_at, p.id`, req.params.id, day));
 });
 // la sombra (equipo de contenido) ve solo lo que pinta el calendario: sin errores de la red, opciones, intentos ni IDs externos
 const SOMBRA_POST = ['id', 'project_id', 'reel_id', 'account_id', 'scheduled_at', 'published_at', 'status', 'reel_title', 'reel_file', 'reel_preview', 'reel_cover', 'network', 'handle', 'connected_as', 'external_url', 'network_video_id'];
@@ -1415,7 +1418,7 @@ app.get('/api/projects/:id/posts', (req, res) => {
   const L = all(`
   SELECT p.*, r.title AS reel_title, r.file AS reel_file, r.preview AS reel_preview, r.cover AS reel_cover, a.network, a.handle, a.connected_as
   FROM posts p JOIN reels r ON r.id = p.reel_id JOIN accounts a ON a.id = p.account_id
-  WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} ORDER BY p.scheduled_at`, req.params.id); // lo de una cuenta de prueba aislada, solo los generales
+  WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND ${SIN_ISI()} ORDER BY p.scheduled_at`, req.params.id); // lo de una cuenta de prueba aislada, solo los generales
   res.json(isContent(req.user) ? L.map((x) => Object.fromEntries(SOMBRA_POST.map((k) => [k, x[k]]))) : L);
 });
 app.post('/api/projects/:id/posts', (req, res) => {
@@ -1487,13 +1490,13 @@ app.get('/api/search', (req, res) => {
     const pid = sc[0];
     return res.json({
       projects: all("SELECT id, name, role, org, color FROM projects WHERE id = ? AND (name LIKE ? ESCAPE '\\' OR role LIKE ? ESCAPE '\\' OR org LIKE ? ESCAPE '\\')", pid, like, like, like),
-      reels: all("SELECT r.id, r.title, r.kind, r.project_id, p.name AS project FROM reels r JOIN projects p ON p.id = r.project_id WHERE r.project_id = ? AND (r.title LIKE ? ESCAPE '\\' OR r.caption LIKE ? ESCAPE '\\') ORDER BY r.id DESC LIMIT 8", pid, like, like),
+      reels: all("SELECT r.id, r.title, r.kind, r.project_id, p.name AS project FROM reels r JOIN projects p ON p.id = r.project_id WHERE r.project_id = ? AND COALESCE(r.clip_id, '') NOT LIKE 'narrador-%' AND (r.title LIKE ? ESCAPE '\\' OR r.caption LIKE ? ESCAPE '\\') ORDER BY r.id DESC LIMIT 8", pid, like, like),
       accounts: all("SELECT a.id, a.network, a.handle, a.connected_as, a.project_id, p.name AS project FROM accounts a JOIN projects p ON p.id = a.project_id WHERE a.project_id = ? AND a.aislada = 0 AND (a.handle LIKE ? ESCAPE '\\' OR a.connected_as LIKE ? ESCAPE '\\') ORDER BY a.id DESC LIMIT 6", pid, like, like),
     });
   }
   res.json({
     projects: all("SELECT id, name, role, org, color FROM projects WHERE name LIKE ? ESCAPE '\\' OR role LIKE ? ESCAPE '\\' OR org LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 6", like, like, like),
-    reels: all("SELECT r.id, r.title, r.kind, r.project_id, p.name AS project FROM reels r JOIN projects p ON p.id = r.project_id WHERE r.title LIKE ? ESCAPE '\\' OR r.caption LIKE ? ESCAPE '\\' ORDER BY r.id DESC LIMIT 8", like, like),
+    reels: all("SELECT r.id, r.title, r.kind, r.project_id, p.name AS project FROM reels r JOIN projects p ON p.id = r.project_id WHERE COALESCE(r.clip_id, '') NOT LIKE 'narrador-%' AND (r.title LIKE ? ESCAPE '\\' OR r.caption LIKE ? ESCAPE '\\') ORDER BY r.id DESC LIMIT 8", like, like),
     accounts: all("SELECT a.id, a.network, a.handle, a.connected_as, a.project_id, p.name AS project FROM accounts a JOIN projects p ON p.id = a.project_id WHERE a.handle LIKE ? ESCAPE '\\' OR a.connected_as LIKE ? ESCAPE '\\' ORDER BY a.id DESC LIMIT 6", like, like),
   });
 });
@@ -1507,7 +1510,7 @@ app.get('/api/projects/:id/performance', (req, res) => {
       COALESCE(m.views, m.reach, 0) AS views, COALESCE(m.likes, 0) AS likes, COALESCE(m.comments, 0) AS comments, COALESCE(m.shares, 0) AS shares
     FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
     LEFT JOIN post_metrics m ON m.id = (SELECT max(id) FROM post_metrics WHERE post_id = p.id)
-    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND p.status = 'publicado' AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
+    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND p.status = 'publicado' AND ${SIN_ISI()} AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
   const cur = pub(since, '9999'), prev = pub(prevSince, since);
   const tot = (L) => ({ posts: L.length, views: L.reduce((a, x) => a + x.views, 0), likes: L.reduce((a, x) => a + x.likes, 0), interactions: L.reduce((a, x) => a + x.likes + x.comments + x.shares, 0) });
   const daily = {};
@@ -1520,7 +1523,7 @@ app.get('/api/projects/:id/performance', (req, res) => {
   // etapas de los reels
   const reels = all(`SELECT r.id, r.title, r.kind, r.status, r.status_detail, r.review, r.clip_id, r.cover, r.file, r.preview, r.archived_at, r.created_at,
       sum(p.status = 'programado') prog, sum(p.status IN ('publicado', 'publicando')) pub, sum(p.status = 'fallido') fail
-    FROM reels r LEFT JOIN posts p ON p.reel_id = r.id WHERE r.project_id = ? GROUP BY r.id ORDER BY r.id DESC`, pid);
+    FROM reels r LEFT JOIN posts p ON p.reel_id = r.id WHERE r.project_id = ? AND ${SIN_ISI()} GROUP BY r.id ORDER BY r.id DESC`, pid);
   const EDITING = ['en_cola', 'transcribiendo', 'mirando', 'buscando_momentos', 'editando', 'revisando'];
   const stage = (r) => {
     if (r.kind === 'crudo') return EDITING.includes(r.status) ? 'editor' : ['error', 'sin_momentos'].includes(r.status) ? 'problema' : null;
@@ -1735,7 +1738,7 @@ app.post('/api/lab/banco', async (req, res) => {
   finally { bancoBusy = false; }
 });
 app.get('/api/lab/reels', (req, res) => {
-  const R = all('SELECT r.*, pr.name AS project, pr.color FROM reels r JOIN projects pr ON pr.id = r.project_id ORDER BY r.created_at DESC');
+  const R = all(`SELECT r.*, pr.name AS project, pr.color FROM reels r JOIN projects pr ON pr.id = r.project_id WHERE ${SIN_ISI()} ORDER BY r.created_at DESC`);
   for (const r of R) {
     if (r.duration == null) {
       const m = probe(path.join(UPLOADS, path.basename(r.file)));
@@ -1916,7 +1919,7 @@ app.get('/api/projects/:id/review', (req, res) => {
   if (!p) return res.status(404).json({ error: 'No existe el proyecto' });
   const reels = all(`SELECT r.id, r.title, r.caption, r.hashtags, r.file, r.preview, r.cover, r.duration, r.clip_id, r.moment, r.recipe, r.review, r.review_note, r.created_at, r.publico,
     r.redo, r.redo_pedido, r.redo_detail, r.redo_at, r.portada_voto, c.title AS crudo_title, c.etiqueta AS crudo_etiqueta
-    FROM reels r LEFT JOIN reels c ON c.id = r.source_id WHERE r.project_id = ? AND r.kind = 'listo' AND r.clip_id IS NOT NULL ORDER BY r.id`, p.id);
+    FROM reels r LEFT JOIN reels c ON c.id = r.source_id WHERE r.project_id = ? AND r.kind = 'listo' AND r.clip_id IS NOT NULL AND ${SIN_ISI()} ORDER BY r.id`, p.id);
   const clips = new Map();
   const notes = commentsOf(db, reels.map((r) => r.id));
   // un rehacer que no llegó en 30 min se ofrece reintentar (el editor pudo estar apagado o perder el pedido)
@@ -2074,9 +2077,9 @@ app.get('/api/accounts/:id/manual', (req, res) => {
   if (!a) return res.status(404).json({ error: 'No existe' });
   const posts = all(`SELECT p.id, p.reel_id, p.published_at, p.external_url, r.title, r.cover, m.views, m.likes, m.comments, m.shares, m.at AS medido
     FROM posts p JOIN reels r ON r.id = p.reel_id LEFT JOIN post_metrics m ON m.id = (SELECT max(id) FROM post_metrics WHERE post_id = p.id)
-    WHERE p.account_id = ? ORDER BY p.published_at DESC`, a.id);
+    WHERE p.account_id = ? AND ${SIN_ISI()} ORDER BY p.published_at DESC`, a.id);
   // los videos aprobados que todavía no están en ninguna cuenta de esta red (el mismo video en dos cuentas de la red hace que la bloqueen)
-  const libres = all(`SELECT r.id, r.title, r.cover FROM reels r WHERE r.project_id = ? AND r.kind = 'listo' AND r.review = 'aprobado' AND r.archived_at = ''
+  const libres = all(`SELECT r.id, r.title, r.cover FROM reels r WHERE r.project_id = ? AND r.kind = 'listo' AND r.review = 'aprobado' AND r.archived_at = '' AND ${SIN_ISI()}
     AND NOT EXISTS (SELECT 1 FROM posts p JOIN accounts x ON x.id = p.account_id WHERE p.reel_id = r.id AND x.network = ?) ORDER BY r.id DESC LIMIT 100`, a.project_id, a.network);
   res.json({ account: accountOut(a), posts, libres });
 });

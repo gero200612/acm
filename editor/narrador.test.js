@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { narrar, buscarNoticias, revisarGuion, proyectoIsi, alternarIsi, escribirEnTandas } from './narrador.js';
+import { narrar, buscarNoticias, revisarGuion, proyectoIsi, alternarIsi, escribirEnTandas, buscarHistoria } from './narrador.js';
 import { revisarEscenas } from './isi/escenas.js';
 import { primerasPalabras } from './isi/voz.js';
 import { tiemposDeEscenas, grupos, envolvente } from './isi/kit.js';
@@ -211,4 +211,12 @@ test('buscarWikipedia mira la última edición real, no «touched» (que se renu
   const pagina = (rev) => async () => ({ ok: true, json: async () => ({ query: { pages: { 1: { title: 'Caso X', fullurl: 'https://es.wikipedia.org/wiki/Caso_X', extract: 'texto largo', touched: hace(0), revisions: [{ timestamp: rev }] } } } }) });
   assert.equal((await buscarWikipedia('Caso X', { fetchFn: pagina(hace(200)) }))?.titulo, 'Caso X');
   assert.equal(await buscarWikipedia('Caso X', { fetchFn: pagina(hace(1)) }), null);
+});
+
+test('farándula de San Isidro: descarta lo que Wikipedia no liga a San Isidro (Jack el Destripador)', async () => {
+  const claude = { estructurado: async () => ({ temas: ['Jack el Destripador', 'Villa Ocampo'] }) };
+  const textos = { 'Jack el Destripador': 'Asesino en serie de Londres en 1888. '.repeat(80), 'Villa Ocampo': 'Casa de Victoria Ocampo en San Isidro, provincia de Buenos Aires. '.repeat(40) };
+  const wiki = async (t) => ({ titulo: t, url: `https://es.wikipedia.org/wiki/${encodeURIComponent(t)}`, texto: textos[t] });
+  const h = await buscarHistoria({ claude, wiki });
+  assert.equal(h.titulo, 'Villa Ocampo');
 });
