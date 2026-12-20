@@ -9,7 +9,9 @@ export const publicUrl = (env = process.env) => (env.ACM_PUBLIC_URL || (env.NODE
 export const PUBLIC_URL = publicUrl();
 
 export const oauthReady = (network) => { const a = appCreds(network); return !!(a.key && a.secret); };
-export const redirectUri = (network) => `${PUBLIC_URL}/oauth/${network}/callback`;
+// TikTok pide que el dominio de la app coincida con su nombre (ACM → acm.ar): su vuelta va a acm.ar aunque las otras redes sigan en PUBLIC_URL
+export const tiktokPublicUrl = (env = process.env) => (env.ACM_TIKTOK_PUBLIC_URL || (env.NODE_ENV === 'production' ? 'https://acm.ar' : publicUrl(env))).replace(/\/+$/, '');
+export const redirectUri = (network) => `${network === 'tiktok' ? tiktokPublicUrl() : PUBLIC_URL}/oauth/${network}/callback`;
 
 // lo mínimo para publicar y saber a qué cuenta se entró
 export const SCOPES = {

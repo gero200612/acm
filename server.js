@@ -2200,7 +2200,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'No existe' }));
 app.use((err, req, res, next) => { console.error(err); res.status(err.status || 500).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'El archivo pasa de 1 GB' : 'Error del servidor' }); });
 
 // páginas públicas (las piden TikTok y Google para aprobar las apps): qué es ACM, privacidad y términos
-for (const [route, file] of [['/acerca', 'acerca.html'], ['/privacidad', 'privacidad.html'], ['/terminos', 'terminos.html']])
+for (const [route, file] of [['/acerca', 'acerca.html'], ['/about', 'acerca.html'], ['/privacidad', 'privacidad.html'], ['/privacy-policy', 'privacidad.html'], ['/terminos', 'terminos.html'], ['/terms-of-service', 'terminos.html']])
   app.get(route, (req, res) => res.sendFile(path.resolve('public/legal', file)));
 // la página pide styles.css y app.js con la huella de su contenido: Cloudflare hace que el navegador los guarde 4 h,
 // y así cada despliegue cambia la dirección y el iPad o el celular bajan la versión nueva en vez de seguir con la vieja
