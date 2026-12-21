@@ -1307,10 +1307,6 @@ function ttForm(c, o = {}) {
   const chk = (k, label, off) => `<label class="tt-chk ${off ? 'off' : ''}"><input type="checkbox" data-tt="${k}" ${o[k] && !off ? 'checked' : ''} ${off ? 'disabled' : ''}> ${label}${off ? ' <span class="small muted">(la cuenta lo tiene desactivado)</span>' : ''}</label>`;
   const draft = o.mode === 'borrador', nm = 'ttmode-' + Math.random().toString(36).slice(2, 8);
   return `<div class="tt-box">
-    <div class="tt-mode" role="radiogroup" aria-label="Cómo sale en TikTok">
-      <label class="tt-opt"><input type="radio" name="${nm}" data-tt="mode" value="directo" ${draft ? '' : 'checked'}><span><b>Publicar directo</b><small>Sale en el perfil con lo que elijas acá abajo.</small></span></label>
-      <label class="tt-opt"><input type="radio" name="${nm}" data-tt="mode" value="borrador" ${draft ? 'checked' : ''}><span><b>Mandar a borradores</b><small>Llega a la app de TikTok y lo terminás ahí.</small></span></label>
-    </div>
     <div class="tt-direct" ${draft ? 'hidden' : ''}>
     ${c ? `<div class="tt-who">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div><b>${esc(c.nickname)}</b><span class="small muted">@${esc(c.username)} · se publica en esta cuenta de TikTok</span></div></div>` : ''}
     <label class="field">¿Quién puede ver este video?<select class="select" data-tt="privacy" required>

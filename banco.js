@@ -373,9 +373,8 @@ function cases(video, sim) {
     ['Publicación', 'Instagram: sube el video y publica el Reel', async () => { const r = await publish('instagram', IG, video, 'Prueba', 'Prueba'); eq(r.id, 'M1', 'publicación'); yes(r.url.includes('instagram.com'), 'sin link'); }],
     ['Publicación', 'Facebook: publica el Reel de la Página', async () => { const r = await publish('facebook', IG, video, 'Prueba', 'Prueba'); eq(r.id, 'V1', 'video'); }],
     ['Publicación', 'TikTok: sin app aprobada pasa a privado y avisa', async () => { const r = await publish('tiktok', { accessToken: 'TT_OK' }, video, 'Prueba', 'Prueba', () => {}, () => {}, { privacy: 'PUBLIC_TO_EVERYONE', allowComment: true }); eq(r.id, 'P1', 'publicación'); yes(/privado/.test(r.note), 'no avisó que sale privado'); }],
-    ['Publicación', 'TikTok: «Mandar a borradores» sube a la bandeja sin privacidad ni post_info (video.upload)', async () => {
-      const r = await publish('tiktok', { accessToken: 'TT_OK' }, video, 'Prueba', 'Prueba', () => {}, () => {}, { mode: 'borrador' });
-      eq(r.id, 'PD1', 'borrador'); yes(/borradores/.test(r.note), 'no avisó que quedó en borradores: ' + r.note);
+    ['Publicación', 'TikTok: ya no hay «Mandar a borradores» (video.upload se sacó): todo modo publica directo', async () => {
+      eq(tiktokOptions({ mode: 'borrador' }).mode, 'directo', 'borrador pasa a directo');
       eq(tiktokOptions({ mode: 'cualquiera' }).mode, 'directo', 'un modo desconocido publica directo');
     }],
     ['Publicación', 'TikTok: un video de 15 cuadros por segundo se marca antes de subirlo (TikTok pide 23 a 60)', async () => {

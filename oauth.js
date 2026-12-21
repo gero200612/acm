@@ -15,7 +15,7 @@ export const redirectUri = (network) => `${network === 'tiktok' ? tiktokPublicUr
 
 // lo mínimo para publicar y saber a qué cuenta se entró
 export const SCOPES = {
-  tiktok: ['user.info.basic', 'user.info.profile', 'user.info.stats', 'video.publish', 'video.upload', 'video.list'], // publish: directo · upload: a borradores · list: videos y métricas
+  tiktok: ['user.info.basic', 'user.info.profile', 'user.info.stats', 'video.publish', 'video.list'], // publish: directo · list: videos y métricas (sin borradores: video.upload no se usa)
   youtube: ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly'],
 };
 
