@@ -5,6 +5,8 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { MODELOS, usoDelTrabajo, resumirUso } from './claude.js';
 import { tiemposDeEscenas, subtitulosHtml, isiHtml, cortesHtml, indexHtml, envolvente, portadaHtml } from './isi/kit.js';
 import { escribirEscenas, revisarEscenas, htmlDeEscena, numerosInventados, MODELO_ESCENAS, MODELO_RESPALDO } from './isi/escenas.js';
@@ -363,14 +365,33 @@ export function proyectoPortada(titulo) {
 }
 
 // cliente del servicio de render (isi-render): manda el proyecto y baja el video
-export function crearRender({ url = process.env.ISI_RENDER_URL, token = process.env.ISI_RENDER_TOKEN, fetchFn = fetch } = {}) {
+// POST que espera la respuesta lo que haga falta (hasta timeoutMs): el fetch de Node (undici) corta a los 300 s sin cabeceras
+// («fetch failed») aunque la señal diga 40 min, y un render de Isi con el Estudio ocupado tarda más (21/12/2026 se perdió el video del lunes)
+export function postLargo(url, { headers = {}, body = '', timeoutMs = 40 * 60e3 } = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url), mod = u.protocol === 'https:' ? https : http;
+    const req = mod.request(u, { method: 'POST', headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      const partes = [];
+      res.on('data', (d) => partes.push(d));
+      res.on('end', () => {
+        const texto = Buffer.concat(partes).toString('utf8');
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, json: async () => JSON.parse(texto) });
+      });
+      res.on('error', reject);
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`isi-render no respondió en ${Math.round(timeoutMs / 60e3)} min`)));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+export function crearRender({ url = process.env.ISI_RENDER_URL, token = process.env.ISI_RENDER_TOKEN, fetchFn = fetch, postFn = postLargo } = {}) {
   const base = String(url || '').replace(/\/+$/, '');
   const h = { authorization: `Bearer ${token || ''}` };
   return {
     async armar(files) {
       if (!base) throw new Error('Falta ISI_RENDER_URL: el editor no sabe dónde armar los videos de Isi');
       const body = JSON.stringify({ files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString('base64')])) });
-      const r = await fetchFn(`${base}/render`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(40 * 60e3) });
+      const r = await postFn(`${base}/render`, { headers: { ...h, 'content-type': 'application/json' }, body, timeoutMs: 40 * 60e3 });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(`${j.error || r.status}${j.log ? `\n${j.log}` : ''}${j.check ? `\nCHECK:\n${j.check}` : ''}`);
       return j;

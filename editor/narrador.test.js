@@ -220,3 +220,21 @@ test('farándula de San Isidro: descarta lo que Wikipedia no liga a San Isidro (
   const h = await buscarHistoria({ claude, wiki });
   assert.equal(h.titulo, 'Villa Ocampo');
 });
+
+test('postLargo: manda el cuerpo, devuelve estado y JSON, y corta solo con su propio tiempo', async () => {
+  const { postLargo } = await import('./narrador.js');
+  const http = await import('node:http');
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (d) => { b += d; });
+    req.on('end', () => setTimeout(() => { res.writeHead(req.url === '/mal' ? 500 : 200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ eco: b, auth: req.headers.authorization })); }, req.url === '/lento' ? 300 : 0));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r = await postLargo(`${base}/render`, { headers: { authorization: 'Bearer x' }, body: '{"a":1}' });
+    assert.equal(r.ok, true); assert.deepEqual(await r.json(), { eco: '{"a":1}', auth: 'Bearer x' });
+    const m = await postLargo(`${base}/mal`, { body: '{}' });
+    assert.equal(m.ok, false); assert.equal(m.status, 500);
+    await assert.rejects(postLargo(`${base}/lento`, { body: '{}', timeoutMs: 50 }), /no respondió/);
+  } finally { srv.close(); }
+});
