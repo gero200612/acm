@@ -136,6 +136,8 @@ if (!cols('reels').includes('thumb')) db.exec("ALTER TABLE reels ADD COLUMN thum
 if (!cols('reels').includes('editor_edition_id')) db.exec('ALTER TABLE reels ADD COLUMN editor_edition_id TEXT');
 // Drive de crudos (17/12): la carpeta de Drive del proyecto y lo que ya se trajo de ahí (aunque después se borre el crudo, no vuelve a entrar)
 if (!cols('projects').includes('drive_carpeta')) db.exec("ALTER TABLE projects ADD COLUMN drive_carpeta TEXT DEFAULT ''");
+// desde cuándo cuenta la carpeta: lo subido antes de vincularla no entra (Gero, 21/12: la carpeta «Posse» trae meses de días viejos). Vacío = todo.
+if (!cols('projects').includes('drive_desde')) db.exec("ALTER TABLE projects ADD COLUMN drive_desde TEXT DEFAULT ''");
 if (!cols('reels').includes('origen')) db.exec("ALTER TABLE reels ADD COLUMN origen TEXT DEFAULT ''");
 db.exec(`CREATE TABLE IF NOT EXISTS drive_archivos (file_id TEXT PRIMARY KEY, project_id INTEGER, reel_id INTEGER, nombre TEXT DEFAULT '',
   estado TEXT DEFAULT '', error TEXT DEFAULT '', intentos INTEGER DEFAULT 0, at TEXT DEFAULT (datetime('now')))`);
@@ -890,6 +892,7 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
       const id = carpetaId(data.drive_carpeta); if (id === null) return res.status(400).json({ error: 'La carpeta de Drive va como link de la carpeta (drive.google.com/drive/folders/…)' });
       if (id && get('SELECT id FROM projects WHERE drive_carpeta = ? AND id != ?', id, p.id)) return res.status(400).json({ error: 'Esa carpeta de Drive ya está en otro proyecto' });
       data.drive_carpeta = id;
+      if (id !== (p.drive_carpeta || '')) data.drive_desde = id ? new Date().toISOString() : '';
     }
   }
   update('projects', p.id, data);
@@ -1263,7 +1266,7 @@ async function cicloDrive() {
   if (driveCorriendo || !driveReady()) return;
   driveCorriendo = true;
   try {
-    for (const p of all("SELECT id, drive_carpeta FROM projects WHERE drive_carpeta != ''")) {
+    for (const p of all("SELECT id, drive_carpeta, drive_desde FROM projects WHERE drive_carpeta != ''")) {
       let videos;
       try { videos = await listarVideos(p.drive_carpeta); }
       catch (e) { console.error(`drive p${p.id}:`, e.message); continue; }
@@ -1271,6 +1274,7 @@ async function cicloDrive() {
       for (const v of videos) {
         const ya = get('SELECT dia_reel_id, intentos FROM drive_archivos WHERE file_id = ?', v.id);
         if (ya?.dia_reel_id || ya?.intentos >= 3) continue;
+        if (p.drive_desde && !((Date.parse(v.createdTime || '') || 0) >= Date.parse(p.drive_desde))) continue; // subido antes de vincular la carpeta
         if (!(v.size > 0) || v.size > MAX_UPLOAD) { run("INSERT OR REPLACE INTO drive_archivos (file_id, project_id, nombre, estado, error, intentos) VALUES (?, ?, ?, 'error', ?, 3)", v.id, p.id, v.name, v.size > 0 ? 'pesa más de 5 GB' : 'Drive no dice cuánto pesa'); continue; }
         if (!dias.has(v.carpeta_id)) dias.set(v.carpeta_id, []);
         dias.get(v.carpeta_id).push(v);
