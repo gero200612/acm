@@ -261,7 +261,10 @@ export function construirReceta({ v, momento, palabras = [], textos, marca = {},
   // más corto = arranca más tarde; con «lo mejor primero» la frase adelantada queda dentro del reel (a 3 s o más del arranque, para no oírla dos veces seguidas)
   const fraseDentro = frase && frase.desde_s >= desde + 3 && frase.hasta_s <= primero.fin_s + 0.05;
   const desde0 = desde;
-  desde = inicioParaLargo({ palabras, primero, desde, resto: disp0, objetivo, tope, minimo, hasta: fraseDentro ? frase.desde_s - 3 : Infinity });
+  // El momento queda ENTERO: lo eligió Claude como una idea completa y acortarlo a ciegas rompía el relato (Gero 21/12: el día 14/12
+  // salió con los reels arrancando sin el planteo, p. ej. «Vino la policía…» sin «a mí me atacaron en zoonosis»; y sacar frases del
+  // final, 12/12, perdía el remate). Solo se acorta si pasa el largo máximo del proyecto; «más corto» a pedido sigue en ajuste.js.
+  if (disp0 > tope + 0.01) desde = inicioParaLargo({ palabras, primero, desde, resto: disp0, objetivo: Math.min(objetivo, tope), tope, minimo, hasta: fraseDentro ? frase.desde_s - 3 : Infinity });
   const disp = disp0 - (desde - desde0);
   // el Estudio solo saca frases del final si lo dicho pasa largo_s: con largo_s = todo lo que queda, no saca nada (salvo que pase el tope del proyecto)
   const largo_s = r1(Math.min(tope, Math.max(Math.min(minimo, disp), disp + 0.3)));

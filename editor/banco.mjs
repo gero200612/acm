@@ -950,12 +950,16 @@ casos.push(
     const i = pal.findIndex((p) => Math.abs(p.inicio_s - ad.gancho.desde_s) < 1e-6);
     yes(i > 0 && inicioDeFrase(pal, i), `desde_s ${ad.gancho.desde_s} no es un comienzo de frase`);
     yes(ad.gancho.desde_s >= momento.fin_s * 0.2, 'el adelanto salta al menos el 20 %');
-    // más corto = arranca más tarde (Gero 12/12): el final del momento queda SIEMPRE; el largo es todo lo que queda desde el arranque
+    // el final del momento queda SIEMPRE; el largo es todo lo que queda desde el arranque
     eq(ad.largo_s, Math.round((momento.fin_s - ad.gancho.desde_s + 0.3) * 10) / 10, 'termina donde termina el momento (no se saca el final)');
+    // el momento queda ENTERO aunque la versión sea «corto» (Gero 21/12: acortar a ciegas le sacaba el planteo al relato)
     const completo = construirReceta({ v: { ...base, gancho: 'directo', largo: 'completo' }, momento, palabras: pal, textos }), corto = construirReceta({ v: { ...base, gancho: 'directo', largo: 'corto' }, momento, palabras: pal, textos });
-    const k = pal.findIndex((p) => Math.abs(p.inicio_s - corto.gancho.desde_s) < 1e-6);
-    yes(completo.gancho.desde_s === 0 && corto.gancho.desde_s > 0 && k > 0 && inicioDeFrase(pal, k), `el corto arranca más tarde, en un comienzo de frase (${corto.gancho.desde_s})`);
-    yes(Math.abs(corto.largo_s - momento.fin_s * 0.45) <= 7.2 / 2 + 0.4, `el corto dura cerca del 45 % (${corto.largo_s} de ${momento.fin_s})`);
+    yes(completo.gancho.desde_s === 0 && corto.gancho.desde_s === 0, `el corto arranca donde el momento (${corto.gancho.desde_s})`);
+    eq(corto.largo_s, completo.largo_s, 'el corto dura lo mismo que el completo');
+    // si el momento pasa el largo máximo del proyecto, arranca más tarde (en un comienzo de frase) para entrar
+    const conTope = construirReceta({ v: { ...base, gancho: 'directo', largo: 'corto' }, momento, palabras: pal, textos, marca: { largo_max_s: 20 } });
+    const k = pal.findIndex((p) => Math.abs(p.inicio_s - conTope.gancho.desde_s) < 1e-6);
+    yes(conTope.largo_s <= 20.01 && k > 0 && inicioDeFrase(pal, k), `con tope de 20 s arranca más tarde en un comienzo de frase (${conTope.gancho.desde_s}, ${conTope.largo_s} s)`);
     // carteles de 1 a 3 palabras, en gancho y portada, con la clave de la frase larga
     const n = (t) => t.split(/\s+/).length;
     yes(n(ad.gancho.texto) <= 3 && n(ad.portada.texto) <= 3, `cartel largo: «${ad.gancho.texto}» / «${ad.portada.texto}»`);
