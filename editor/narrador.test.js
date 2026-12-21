@@ -139,6 +139,18 @@ test('números inventados en un dibujo se detectan (el «1975» del video de tas
   assert.match(e[0], /2027/);
 });
 
+test('números: un dato con palabras vale por cada número, y vale cualquier número del guion (21/12: «16 de septiembre de 1944» y el 1790 del tema)', async () => {
+  const { numerosInventados } = await import('./isi/escenas.js');
+  const guion = { tema: 'La casa de 1790', escenas: [
+    { id: 's1', texto: 'Una casa vieja.', datos_en_pantalla: [] },
+    { id: 's2', texto: 'La declararon monumento.', datos_en_pantalla: ['16 de septiembre de 1944', '1941'] },
+  ] };
+  const ok = { escenas: [{ id: 's1', cuerpo: '<div>1790</div>', js: '' }, { id: 's2', cuerpo: '<span>16 DE SEPTIEMBRE DE 1944</span><div>1941</div>', js: '' }] };
+  assert.deepEqual(numerosInventados(ok, guion), []);
+  const mal = { escenas: [{ id: 's1', cuerpo: '<div>1700</div>', js: '' }] };
+  assert.match(numerosInventados(mal, guion)[0], /1700/);
+});
+
 test('los subtítulos no mezclan palabras de dos escenas', () => {
   const pal = palabrasDe(['uno dos', 'tres cuatro cinco']);
   const corte = pal[2].desde - 0.12;

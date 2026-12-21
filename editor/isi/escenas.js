@@ -112,15 +112,18 @@ export function textoDelJs(js) {
 }
 export function numerosInventados(r, guion) {
   const err = [];
+  const delGuion = [guion.tema, guion.titulo, ...(guion.escenas || []).flatMap((x) => [x.texto, ...(x.datos_en_pantalla || [])])];
   for (const e of guion.escenas || []) {
     const esc = (r?.escenas || []).find((x) => x.id === e.id);
     if (!esc) continue;
-    const permitidos = new Set([...(e.datos_en_pantalla || []), ...(String(e.texto).match(/\d[\d.,]*/g) || [])].map(norm).filter(Boolean));
+    // cada número de cada dato por separado: «16 de septiembre de 1944» son 16 y 1944, no «161944» (21/12/2026 tiró el video del lunes)
+    // y vale cualquier número del guion (el «1790» del tema en otra escena no es inventado); los que no están en ninguna parte, sí
+    const permitidos = new Set([...(e.datos_en_pantalla || []), String(e.texto), ...delGuion].flatMap((d) => String(d).match(/\d[\d.,]*/g) || []).map(norm).filter(Boolean));
     // texto visible: el cuerpo sin etiquetas ni atributos, y los textos que el JS escribe (innerHTML/textContent y valores de contadores)
     const visible = String(esc.cuerpo).replace(/<[^>]*>/g, ' ') + ' ' + textoDelJs(esc.js);
     const nums = [...new Set((visible.match(/\d[\d.,]*/g) || []).map(norm).filter(Boolean))];
     const raros = nums.filter((n) => Number(n) > 12 && !permitidos.has(n));
-    if (raros.length) err.push(`${e.id}: muestra números que no están en sus datos (${raros.slice(0, 6).join(', ')}): sacalos o usá solo ${[...permitidos].join(', ') || 'ninguno'}.`);
+    if (raros.length) err.push(`${e.id}: muestra números que no están en el guion (${raros.slice(0, 6).join(', ')}): sacalos o usá solo los del guion.`);
   }
   return err;
 }
