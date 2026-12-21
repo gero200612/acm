@@ -141,7 +141,7 @@ export function ajustePorPalabras(pedido, receta = {}, comentarios = []) {
   const c = {}, dijo = [];
   const puntuales = puntualesPorPalabras(pedido, comentarios);
   if (/sin musica|saca(r|le)? la musica|musica (molesta|fuerte|no va)|no .*musica/.test(t)) { c.musica = 'sin'; dijo.push('sin música'); }
-  else if (/musica/.test(t)) { c.musica = receta.musica?.clima === 'energico' ? 'calido' : 'energico'; dijo.push('otra música'); }
+  else if (/musica/.test(t) && OPCIONES.musica.length > 1) { c.musica = receta.musica?.clima === 'energico' ? 'calido' : 'energico'; dijo.push('otra música'); }
   if (/sin karaoke|saca(r|le)? el karaoke|no .*palabra por palabra/.test(t)) { c.karaoke = false; dijo.push('sin karaoke'); }
   else if (/karaoke|palabra por palabra/.test(t)) { c.karaoke = true; dijo.push('con karaoke'); }
   if (/subtitul|letras?|texto en pantalla/.test(t)) {
@@ -291,6 +291,14 @@ export const huboCambios = (antes, despues) => firma(antes) !== firma(despues);
 
 // ajustar({ receta, pedido, momento, palabras, comentarios, resultado }) → { receta, entendido, no_se_puede? }
 // Si no hay ningún cambio que hacer, `receta` queda igual y `no_se_puede` dice por qué: el corredor avisa en vez de entregar lo mismo.
+// Una edición vieja con una música que ya no se ofrece (recetas.js: sin música desde el 21/12) sale sin música al rehacerla.
+// Va después de comparar con la receta sin pedido: «sin música» sigue contando como cambio.
+function sinMusicaApagada(r) {
+  if (!r.musica || OPCIONES.musica.includes(r.musica.clima)) return r;
+  r.musica = null; // se cambia en el lugar: copiarla perdería _descartados (no enumerable)
+  if (r.variables) r.variables = { ...r.variables, musica: 'sin' };
+  return r;
+}
 export function crearAjustar({ claude } = {}) {
   return async function ajustar({ receta, pedido, momento = {}, palabras = [], comentarios = [], resultado = null }) {
     let c;
@@ -304,7 +312,7 @@ export function crearAjustar({ claude } = {}) {
     }
     if (!c) c = ajustePorPalabras(pedido, receta, coms);
     const aCrudo = (t) => editadoACrudo(t, resultado, receta, momento);
-    const nueva = aplicarAjuste(receta, c, momento, aCrudo);
+    const nueva = sinMusicaApagada(aplicarAjuste(receta, c, momento, aCrudo));
     const desc = nueva._descartados || [];
     const avisos = [c.no_se_puede, desc.length ? `${desc.length === 1 ? 'Un pedido puntual cae' : `${desc.length} pedidos puntuales caen`} en el adelanto del principio o no tiene un segundo válido: no se puede marcar ahí.` : ''].filter((x) => String(x || '').trim());
     // contra la receta pasada por aplicarAjuste sin pedido: si solo se recalcula el largo (15,3 → 15 s) no es un cambio y no se entrega lo mismo

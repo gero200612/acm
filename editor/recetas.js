@@ -10,7 +10,9 @@ export const OPCIONES = {
   gancho: ['directo', 'pregunta', 'adelanto', 'mejor'],
   // Estilos de subtítulo. El karaoke ya no es un estilo sino un modo (`receta.karaoke`): la palabra que se dice se pinta en el momento en que se dice, en cualquier estilo.
   subtitulos: ['recuadro', 'placa', 'minimo', 'frase', 'grande', 'chango'],
-  musica: ['energico', 'calido', 'sin'],
+  // Sin música desde el 21/12 (Gero): la del banco es CC BY y obliga a poner el crédito en el texto de la publicación; CC0 que sirva casi no hay.
+  // Para volver a prenderla: ['energico', 'calido', 'sin'] y decidir dónde va el crédito (musica.js, conCredito).
+  musica: ['sin'],
   ritmo: ['rapido', 'normal', 'lento'],
   largo: ['completo', 'medio', 'corto'],
   // Transición en cada corte interno del reel (donde se sacan pausas y entre tramos de un tema partido), con su sonido bajo la voz; el Estudio pone como mucho una cada 2,5 s. seco = corte a secas
@@ -57,10 +59,10 @@ export function opcionesPermitidas(estilo) {
   return o;
 }
 
-// qué variables ganadoras sirven para armar recetas (valor permitido; la música acepta cualquier clima si no hay restricción)
+// qué variables ganadoras sirven para armar recetas (solo valores permitidos)
 function ganadoras(a, O = OPCIONES) {
   const n = normalizarAprendizajes(a), g = {};
-  for (const d of DIMS) if (n[d] && (O[d].includes(n[d]) || (d === 'musica' && O[d] === OPCIONES.musica && n[d].length <= 40))) g[d] = n[d];
+  for (const d of DIMS) if (n[d] && (O[d].includes(n[d]))) g[d] = n[d];
   return g;
 }
 

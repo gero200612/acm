@@ -42,3 +42,16 @@ test('con 3 palabras, 2 arriba y el remate abajo', () => {
   const p = portadaConTexto({ estilo: 'titular' }, 'NOS ESTAMOS FUNDIENDO');
   assert.deepEqual([p.linea1, p.linea2], ['NOS ESTAMOS', 'FUNDIENDO']);
 });
+
+test('sin música (21/12): las recetas nuevas no llevan, ni aunque el aprendizaje diga energico; rehacer una vieja con música la saca', async () => {
+  const { elegirVariables } = await import('./recetas.js');
+  for (let s = 0; s < 6; s++) for (const v of elegirVariables({ semilla: s, aprendizajes: { musica: 'energico' } })) assert.equal(v.musica, 'sin');
+  const ajustar = crearAjustar({});
+  const vieja = { subtitulos: 'minimo', musica: { clima: 'energico', volumen: 0.25 }, ritmo: 'normal', largo_s: 12, gancho: { desde_s: 0 }, variables: { musica: 'energico' } };
+  const otra = await ajustar({ receta: vieja, pedido: 'subtítulos en placa', momento: { inicio_s: 0, fin_s: 12 }, palabras: [] });
+  assert.equal(otra.receta.musica, null);
+  assert.equal(otra.receta.variables.musica, 'sin');
+  const sin = await ajustar({ receta: vieja, pedido: 'sin música', momento: { inicio_s: 0, fin_s: 12 }, palabras: [] });
+  assert.ok(!sin.no_se_puede, '«sin música» sigue siendo un cambio');
+  assert.equal(sin.receta.musica, null);
+});
