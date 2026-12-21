@@ -719,7 +719,7 @@ function update(table, id, data) {
   if (!keys.length) return;
   run(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => data[k]), id);
 }
-const P_FIELDS = ['territorio', 'name', 'role', 'org', 'election_date', 'propaganda_until', 'padron', 'color', 'notes', 'demo', 'kind', 'ads_networks', 'review_mode', 'score_weights', 'publicos', 'marca', 'drive_carpeta'];
+const P_FIELDS = ['territorio', 'name', 'role', 'org', 'election_date', 'propaganda_until', 'padron', 'color', 'notes', 'demo', 'kind', 'ads_networks', 'review_mode', 'score_weights', 'publicos', 'marca', 'drive_carpeta', 'drive_desde'];
 const FUENTES = ['bootzy']; // vacío = la del editor
 function limpiarMarca(v) {
   let m = v; if (typeof m === 'string') { try { m = JSON.parse(m || '{}'); } catch { return null; } }
@@ -885,6 +885,7 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
   const bad = circuitFields(data, p.kind); if (bad) return res.status(400).json({ error: bad });
   if (req.file) { rmFile(p.photo); data.photo = req.file.filename; }
   if ('territorio' in data) data.territorio = String(data.territorio || '').trim().slice(0, 200);
+  const desdePedido = data.drive_desde; delete data.drive_desde; // lo pone el cambio de carpeta o, abajo, un general a mano
   if ('drive_carpeta' in data) {
     // la cuenta de servicio lee lo que le compartan: solo un general elige la carpeta, y una carpeta es de un solo proyecto
     if (req.user?.role !== 'general') { if (carpetaId(data.drive_carpeta) !== (p.drive_carpeta || '')) return res.status(403).json({ error: 'La carpeta de Drive la cambia un administrador general' }); delete data.drive_carpeta; }
@@ -895,8 +896,15 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
       if (id !== (p.drive_carpeta || '')) data.drive_desde = id ? new Date().toISOString() : '';
     }
   }
+  if (desdePedido !== undefined && !('drive_desde' in data)) {
+    // traer días de antes de vincular la carpeta (p. ej. «desde el 18/12»): solo general; vacío = todo lo de la carpeta
+    if (req.user?.role !== 'general') return res.status(403).json({ error: 'Desde cuándo se trae lo de Drive lo cambia un administrador general' });
+    const t = String(desdePedido || '').trim(), ms = t ? Date.parse(t) : 0;
+    if (t && !Number.isFinite(ms)) return res.status(400).json({ error: 'La fecha de Drive va como 2026-12-18' });
+    data.drive_desde = t ? new Date(ms).toISOString() : '';
+  }
   update('projects', p.id, data);
-  if (data.drive_carpeta) setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 1000);
+  if (data.drive_carpeta || 'drive_desde' in data) setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 1000);
   res.json(projectSummary(get('SELECT * FROM projects WHERE id = ?', p.id)));
 });
 // Foto del dirigente para reconocerlo en las portadas: se achica a JPEG ≤ 300 KB con ffmpeg y queda como data-URI en el proyecto
