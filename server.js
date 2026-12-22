@@ -139,6 +139,10 @@ if (!cols('projects').includes('drive_carpeta')) db.exec("ALTER TABLE projects A
 // desde cuándo cuenta la carpeta: lo subido antes de vincularla no entra (Gero, 21/12: la carpeta «Posse» trae meses de días viejos). Vacío = todo.
 // TikTok (aprobado 22/12): lo que ACM programa solo (planificador, Isi) no pasa por el formulario de la publicación; cada cuenta guarda
 // la privacidad e interacciones que eligió una persona para esos casos. Vacío = cada publicación pide que la elijan a mano.
+// reels.solo_red: el video va solo a esa red (el planificador no lo reparte en las otras). Los 3 videos viejos de Isi
+// (Ponzi, Jack, Puccio) ya salieron en Facebook, Instagram y YouTube y se subieron de nuevo solo para su TikTok (22/12).
+if (!cols('reels').includes('solo_red')) db.exec("ALTER TABLE reels ADD COLUMN solo_red TEXT DEFAULT ''");
+db.exec("UPDATE reels SET solo_red = 'tiktok' WHERE clip_id LIKE 'narrador-tt-%' AND solo_red = ''");
 if (!cols('accounts').includes('tiktok_opciones')) db.exec("ALTER TABLE accounts ADD COLUMN tiktok_opciones TEXT DEFAULT ''");
 if (!cols('projects').includes('drive_desde')) db.exec("ALTER TABLE projects ADD COLUMN drive_desde TEXT DEFAULT ''");
 if (!cols('reels').includes('origen')) db.exec("ALTER TABLE reels ADD COLUMN origen TEXT DEFAULT ''");

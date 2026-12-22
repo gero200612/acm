@@ -124,7 +124,8 @@ export function planDay({ project, accounts = [], bank = [], existingPosts = [],
     return false;
   };
   // cada cuenta recibe solo lo de su público (una cuenta o una edición sin público van con cualquiera)
-  const fits = planFits;
+  // un video que solo va a una red (p. ej. los viejos de Isi subidos solo a TikTok, solo_red) no se reparte en las otras
+  const fits = (a, ed) => planFits(a, ed) && (!ed.solo_red || ed.solo_red === a.network);
   const hasRoom = (a) => (dayCount.get(a.id) || 0) < (a.posts_per_day || 3) && !(a.network === 'youtube' && ytDay >= ytCap);
   const maxPpd = Math.max(0, ...accs.map((a) => a.posts_per_day || 3));
   for (let j = 0; j < maxPpd; j++) { // vuelta a vuelta entre cuentas: nadie se queda sin nada si el banco es corto
