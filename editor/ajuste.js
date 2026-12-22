@@ -19,6 +19,7 @@ Opciones de la receta (todo el video):
 - largo: completo | medio | corto (o un largo exacto en segundos con largo_s)
 - recortar_inicio_s / recortar_fin_s: segundos a sacar del principio o del final si pide cortar ahí
 - caption / hashtags / gancho_texto / portada_texto: solo si pide cambiar el texto
+- portada_fondo (la IMAGEN de la portada): otra_foto (pide cambiar la portada, la foto o el fondo: lugar equivocado, se ve artificial, no le gusta; se busca otra foto real del lugar) | cuadro_video (pide que la portada sea una captura o un cuadro de ESTE video, o sacar la foto de fondo). Si pide una imagen de OTRO video (por ejemplo las tomas de drone), poné otra_foto y aclaralo en «no_se_puede»: todavía no se pueden usar cuadros de otros videos
 Pedidos en un momento exacto («puntuales»), con segundos DEL VIDEO QUE VIO LA PERSONA (el reel editado, desde 0):
 - zoom: acercar la imagen en ese tramo. a = cara (a la cara de quien aparece, lo normal si dice «a la cara», «primer plano», «acercá») | centro. escala de 1.1 a 1.6 (1.3 normal; «bien cerca» 1.5)
 - texto: un cartel corto (hasta 40 letras) en ese tramo, con el texto que pidió
@@ -49,6 +50,7 @@ const PROPS_AJUSTE = {
   hashtags: { type: 'string' },
   gancho_texto: { type: 'string' },
   portada_texto: { type: 'string' },
+  portada_fondo: conIgual(['otra_foto', 'cuadro_video']),
   zoom_auto: SI_NO,
   puntuales: {
     type: 'array',
@@ -169,6 +171,8 @@ export function ajustePorPalabras(pedido, receta = {}, comentarios = []) {
   // «la portada que diga: X», «portada con la frase "X"»: el texto tal cual (sin el pedido alrededor)
   const portada = /portada/.test(t) && String(pedido).match(/(?:que diga|con la frase|con el texto|diga|poné|pone|ponele)\s*(?:exactamente|textual|esto)?\s*[:«"“']\s*([^»"”']{1,40})/i);
   if (portada) { c.portada_texto = portada[1].trim(); dijo.push(`portada «${c.portada_texto}»`); }
+  else if (/portada/.test(t) && /(cuadro|captura|imagen|foto)( \w+)? (de este|del) video/.test(t)) { c.portada_fondo = 'cuadro_video'; dijo.push('portada con un cuadro del video'); }
+  else if (/portada/.test(t) && /fondo|foto|imagen|lugar|artificial|cambi|otra/.test(t) && !/texto|titulo|frase|letra/.test(t)) { c.portada_fondo = 'otra_foto'; dijo.push('otra foto de portada'); }
   if (puntuales.length) {
     c.puntuales = puntuales;
     for (const p of puntuales) dijo.push(p.tipo === 'zoom' ? `zoom ${p.a === 'centro' ? 'al centro' : 'a la cara'} en ${mmss(p.desde_s)}` : p.tipo === 'texto' ? `cartel «${p.texto}» en ${mmss(p.desde_s)}` : `cortar de ${mmss(p.desde_s)} a ${mmss(p.hasta_s)}`);
@@ -228,6 +232,15 @@ export function portadaConTexto(portada = {}, texto = '') {
   return p;
 }
 
+// La portada pasa a un cuadro del propio video (sin foto de fondo). Si ya era un cuadro, se elige otro instante.
+export function portadaDelVideo(receta) {
+  const n = JSON.parse(JSON.stringify(receta || {})), p = n.portada || {};
+  if (p.chango) { delete p.chango; p.estilo = 'titular'; n.variables = { ...(n.variables || {}), portada_estilo: 'titular' }; }
+  else { const l = n.largo_s || 12, s = p.segundo_s ?? 0; p.segundo_s = r1(s < l / 2 ? l * 0.7 : l * 0.25); }
+  n.portada = p;
+  return n;
+}
+
 export function aplicarAjuste(receta, c = {}, momento = {}, aCrudo = null) {
   const n = JSON.parse(JSON.stringify(receta || {}));
   const v = { ...(n.variables || {}) };
@@ -258,6 +271,7 @@ export function aplicarAjuste(receta, c = {}, momento = {}, aCrudo = null) {
   for (const k of ['caption', 'hashtags']) if (typeof c[k] === 'string' && c[k].trim()) n[k] = c[k].trim();
   if (typeof c.gancho_texto === 'string' && c.gancho_texto.trim() && v.gancho !== 'directo' && !n.gancho?.adelanto) n.gancho = { ...(n.gancho || {}), texto: c.gancho_texto.trim().slice(0, 60) };
   if (typeof c.portada_texto === 'string' && c.portada_texto.trim()) n.portada = portadaConTexto(n.portada, c.portada_texto);
+  if (c.portada_fondo === 'cuadro_video') { const q = portadaDelVideo(n); n.portada = q.portada; if (q.variables?.portada_estilo) v.portada_estilo = q.variables.portada_estilo; }
   // puntuales: del video visto al crudo; los que caen en el adelanto o no tienen tiempo válido quedan en `descartados`
   const descartados = [];
   if (Array.isArray(c.puntuales) && c.puntuales.length) {
@@ -306,7 +320,7 @@ export function crearAjustar({ claude } = {}) {
     if (claude) {
       const dicho = palabras.map((p) => p.palabra ?? p.texto ?? '').join(' ').slice(0, 4000);
       const durVisto = Number(resultado?.duracion_s) || null;
-      const usuario = `Pedido de la persona: «${String(pedido).slice(0, 2000)}»${coms.length ? `\nComentarios en segundos del video:\n${coms.map((x) => `- segundo ${x.segundo}: «${String(x.texto).slice(0, 300)}»`).join('\n')}` : ''}\n\nReceta actual: ${JSON.stringify({ gancho: receta?.variables?.gancho, subtitulos: aEstilo(receta?.subtitulos), karaoke: receta?.karaoke !== false, transicion: receta?.transicion || 'seco', zoom_auto: receta?.zoom === true, musica: receta?.musica?.clima || 'sin', ritmo: receta?.ritmo, largo_s: receta?.largo_s, caption: receta?.caption, hashtags: receta?.hashtags, gancho_texto: receta?.gancho?.texto, portada_texto: receta?.portada?.texto })}\nEl momento dura ${r1((momento.fin_s ?? 0) - (momento.inicio_s ?? 0))} s${durVisto ? ` y el video que vio la persona dura ${r1(durVisto)} s` : ''}${resultado?.adelanto?.duracion_s ? ` (los primeros ${r1(resultado.adelanto.duracion_s)} s son el adelanto)` : ''}.\nLo que se dice: ${dicho}`;
+      const usuario = `Pedido de la persona: «${String(pedido).slice(0, 2000)}»${coms.length ? `\nComentarios en segundos del video:\n${coms.map((x) => `- segundo ${x.segundo}: «${String(x.texto).slice(0, 300)}»`).join('\n')}` : ''}\n\nReceta actual: ${JSON.stringify({ gancho: receta?.variables?.gancho, subtitulos: aEstilo(receta?.subtitulos), karaoke: receta?.karaoke !== false, transicion: receta?.transicion || 'seco', zoom_auto: receta?.zoom === true, musica: receta?.musica?.clima || 'sin', ritmo: receta?.ritmo, largo_s: receta?.largo_s, caption: receta?.caption, hashtags: receta?.hashtags, gancho_texto: receta?.gancho?.texto, portada_texto: receta?.portada?.texto, portada_imagen: receta?.portada?.chango ? 'foto de fondo con la persona recortada' : 'cuadro del video' })}\nEl momento dura ${r1((momento.fin_s ?? 0) - (momento.inicio_s ?? 0))} s${durVisto ? ` y el video que vio la persona dura ${r1(durVisto)} s` : ''}${resultado?.adelanto?.duracion_s ? ` (los primeros ${r1(resultado.adelanto.duracion_s)} s son el adelanto)` : ''}.\nLo que se dice: ${dicho}`;
       try { c = deSalida(await claude.estructurado({ modelo: MODELOS.textos, system: SYSTEM_AJUSTE, usuario, herramienta: HERRAMIENTA_AJUSTE, maxTokens: 1500, esfuerzo: 'low' })); }
       catch (err) { console.error(`[ajuste] Claude falló, sigo por palabras: ${String(err?.message || err).slice(0, 300)}`); c = null; }
     }
@@ -316,9 +330,11 @@ export function crearAjustar({ claude } = {}) {
     const desc = nueva._descartados || [];
     const avisos = [c.no_se_puede, desc.length ? `${desc.length === 1 ? 'Un pedido puntual cae' : `${desc.length} pedidos puntuales caen`} en el adelanto del principio o no tiene un segundo válido: no se puede marcar ahí.` : ''].filter((x) => String(x || '').trim());
     // contra la receta pasada por aplicarAjuste sin pedido: si solo se recalcula el largo (15,3 → 15 s) no es un cambio y no se entrega lo mismo
-    if (!huboCambios(aplicarAjuste(receta, {}, momento, aCrudo), nueva)) {
+    // la foto nueva la busca el corredor (cambiarPortada): acá solo se avisa que la pidieron
+    const otraFoto = c.portada_fondo === 'otra_foto';
+    if (!otraFoto && !huboCambios(aplicarAjuste(receta, {}, momento, aCrudo), nueva)) {
       return { receta, entendido: String(c.entendido || '').slice(0, 300), no_se_puede: (avisos.join(' ') || 'No entendí qué cambiar: escribilo de otra forma (por ejemplo «sin música» o «en el 0:12, zoom a la cara»).').slice(0, 400) };
     }
-    return { receta: nueva, entendido: [String(c.entendido || '').trim(), ...avisos].filter(Boolean).join(' ').slice(0, 400) };
+    return { receta: nueva, ...(otraFoto ? { portada_fondo: 'otra_foto' } : {}), entendido: [String(c.entendido || '').trim(), ...avisos].filter(Boolean).join(' ').slice(0, 400) };
   };
 }

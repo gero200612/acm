@@ -395,6 +395,8 @@ function cases(video, sim) {
     ['Publicación', 'TikTok: con cuenta pública y app sin aprobar explica cómo hacerla privada', async () => {
       let msg = ''; try { await publish('tiktok', { accessToken: 'TT_PUBLICA' }, video, 'Prueba', 'Prueba', () => {}, () => {}, { privacy: 'SELF_ONLY' }); } catch (e) { msg = e.message; }
       yes(/Cuenta privada/.test(msg), `tendría que explicar cómo hacer privada la cuenta: ${msg}`);
+      msg = ''; try { await publish('tiktok', { accessToken: 'TT_PUBLICA' }, video, 'Prueba', 'Prueba', () => {}, () => {}, { privacy: 'PUBLIC_TO_EVERYONE' }); } catch (e) { msg = e.message; }
+      yes(/no auditó/.test(msg), `eligiendo «Todos» también tiene que explicarlo: ${msg}`);
     }],
     ['Publicación', 'TikTok: comentarios, dúos y stitch apagados salvo que se pidan', async () => {
       await publish('tiktok', { accessToken: 'TT_OK' }, video, 'Prueba', 'Prueba', () => {}, () => {}, { privacy: 'SELF_ONLY', allowComment: true });

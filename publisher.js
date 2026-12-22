@@ -150,10 +150,12 @@ async function tiktok(c, file, caption, log, _title, save, opts = {}) {
   catch (e) {
     // mientras TikTok no aprueba la app, solo deja publicar en privado
     const unaudited = /unaudited_client_can_only_post_to_private_accounts/.test(e.code || '');
-    if (unaudited && privacy === 'SELF_ONLY') throw new Error('TikTok solo deja publicar en cuentas privadas mientras la app no esté aprobada: en la app de TikTok, Perfil → Configuración y privacidad → Privacidad → Cuenta privada, y probá de nuevo.');
+    const soloPrivadas = () => new Error('TikTok todavía no auditó la publicación directa de ACM: hasta que la apruebe solo deja publicar en cuentas privadas, y esta es pública. Reintentar no lo resuelve. Mientras tanto, subí el video a mano desde la app de TikTok, o poné la cuenta en privado (Perfil → Configuración y privacidad → Privacidad → Cuenta privada).');
     if (!unaudited) throw e;
+    if (privacy === 'SELF_ONLY') throw soloPrivadas();
     privacy = 'SELF_ONLY'; aviso = 'publicado como privado: la app de TikTok todavía no está aprobada';
-    ini = await init(privacy);
+    // con la cuenta pública TikTok también rechaza el intento en privado, con el mismo código
+    try { ini = await init(privacy); } catch (e2) { throw /unaudited_client_can_only_post_to_private_accounts/.test(e2.code || '') ? soloPrivadas() : e2; }
   }
   await tiktokUpload(ini.data.upload_url, file, size, chunk, count);
   log('video subido');

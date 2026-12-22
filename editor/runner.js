@@ -73,7 +73,7 @@ export const rellenos = {
 };
 const MAX_RECETAS = 3;
 
-export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomentos = rellenos.elegirMomentos, armarRecetas = rellenos.armarRecetas, revisar = rellenos.revisar, corregirReceta = corregirPorDefecto, ajustar = crearAjustar({}), publicUrl = '', dir = '', log = console.log } = {}) {
+export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomentos = rellenos.elegirMomentos, armarRecetas = rellenos.armarRecetas, revisar = rellenos.revisar, corregirReceta = corregirPorDefecto, ajustar = crearAjustar({}), cambiarPortada = null, publicUrl = '', dir = '', log = console.log } = {}) {
   const R = repo(db);
   if (dir) fs.mkdirSync(dir, { recursive: true });
   let andando = false, parar = false, despertar = null, motivoSinMomentos = '', notas = [];
@@ -277,7 +277,13 @@ export function crearRunner({ db, estudio, acm, mirarVideo = null, elegirMomento
     const aj = await ajustar({ receta: e.receta, pedido, momento: m, palabras, comentarios, resultado: e.resultado });
     // nada que cambiar (no se entendió, o lo pedido no se puede editar): se avisa en vez de entregar la misma versión
     if (aj.no_se_puede) throw new Error(aj.no_se_puede);
-    const { receta, entendido } = aj;
+    let { receta, entendido } = aj;
+    if (aj.portada_fondo === 'otra_foto') {
+      if (!cambiarPortada) throw new Error('El editor no puede buscar otra foto de portada ahora.');
+      const ctx = (await acm.contexto?.(t.project_id, t.reel_id))?.portada || {};
+      const r = await cambiarPortada({ receta, momento: m, texto: palabras.map((p) => p.texto).join(' ').slice(0, 6000), ctx: { ...ctx, project_id: t.project_id } });
+      receta = r.receta; entendido = [entendido, r.aviso].filter(Boolean).join(' ').slice(0, 400);
+    }
     const res = await estudio.editarRecorte(pedidoEdicion(t.url, palabras, m, receta, t.transcripcion?.palabras, t.duracion_s));
     const idx = (db.prepare('SELECT max(idx) AS n FROM ediciones WHERE momento_id = ?').get(m.id)?.n ?? 0) + 1;
     const nid = R.guardarEdicion(t.id, m.id, idx, receta), nueva = R.ediciones(t.id).find((x) => x.id === nid);

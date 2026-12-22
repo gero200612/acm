@@ -94,6 +94,16 @@ export function nombraTerritorio(c, terminos) {
   return terminos.some((t) => new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(h));
 }
 
+// Homónimos: «San Isidro» también es un distrito de Lima, y hay en Costa Rica, Filipinas, Tenerife… Si la foto nombra uno de esos lugares y no
+// nombra Argentina ni Buenos Aires, no es la nuestra (22/12: salió una portada con San Isidro de Perú).
+const OTRO_SAN_ISIDRO = /(^|[^a-z0-9])(peru|peruan[oa]s?|lima|cusco|costa rica|perez zeledon|nicaragua|filipinas|philippines|nueva ecija|tenerife|madrid)($|[^a-z0-9])/;
+export function esHomonimo(c, terminos = []) {
+  if (!terminos.includes('san isidro')) return false;
+  const h = normLugar([c.titulo, textoDeUrl(c.pagina_url), textoDeUrl(c.imagen_url), c.descripcion].filter(Boolean).join(' | '));
+  if (/(^|[^a-z0-9])(argentina|buenos aires)($|[^a-z0-9])|\.ar$/.test(h) || /\.ar$/.test(dominioDe(c.pagina_url))) return false;
+  return OTRO_SAN_ISIDRO.test(h) || /\.pe$/.test(dominioDe(c.pagina_url));
+}
+
 // --- fuentes de fotos ---
 const sinHtml = (s) => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
@@ -290,8 +300,8 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     return { lugar, deducidos: (Array.isArray(d.territorio_terminos) ? d.territorio_terminos : []).map((t) => String(t).trim()).filter(Boolean).slice(0, 12), escena: String(d.escena || '').trim(), consultas, tipo: d.tipo, rotulo: String(d.rotulo || '').replace(/\s+/g, ' ').trim().slice(0, 20) };
   }
 
-  async function candidatas({ lugar, consultas, refs, terminos = [] }) {
-    const bloqueadas = new Set(), previas = [];
+  async function candidatas({ lugar, consultas, refs, terminos = [], evitar = [] }) {
+    const bloqueadas = new Set(), previas = [], fuera = new Set(evitar.map(claveDeFoto));
     for (const r of Array.isArray(refs) ? refs : []) {
       if (!r?.imagen_url || !mismoLugar(r.lugar, lugar) || !(urlPermitida(r.imagen_url) || /^https:\/\//.test(r.imagen_url))) continue; // las del banco: hosts conocidos o https (que baja bajarSeguro)
       if ((r.no || 0) > (r.si || 0)) bloqueadas.add(r.imagen_url);
@@ -304,10 +314,10 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
     // sin banco de stock y (salvo las que ya gustaron) con el territorio en el título, la página o la descripción
     const pertenece = (c) => {
       if (esStock(c.pagina_url) || esStock(c.imagen_url)) { descartadas.stock++; return false; }
-      if (!c.gusto && !nombraTerritorio(c, terminos)) { descartadas.territorio++; return false; }
+      if (!c.gusto && (!nombraTerritorio(c, terminos) || esHomonimo(c, terminos))) { descartadas.territorio++; return false; }
       return true;
     };
-    const unicas = (xs) => xs.filter(pertenece).filter((c) => !bloqueadas.has(c.imagen_url) && !vistas.has(claveDeFoto(c.imagen_url)) && (urlPermitida(c.imagen_url) || /^https:\/\//.test(c.imagen_url)) && vistas.add(claveDeFoto(c.imagen_url)));
+    const unicas = (xs) => xs.filter(pertenece).filter((c) => !bloqueadas.has(c.imagen_url) && !fuera.has(claveDeFoto(c.imagen_url)) && !vistas.has(claveDeFoto(c.imagen_url)) && (urlPermitida(c.imagen_url) || /^https:\/\//.test(c.imagen_url)) && vistas.add(claveDeFoto(c.imagen_url)));
     const bajarLista = (lista) => Promise.all(lista.map(async (c) => {
       // host conocido: bajar directo; cualquier otro https (SearXNG, la original de Brave): bajarSeguro, y si falla, la miniatura. fondo_directo = URL que el Estudio puede bajar sin banco
       if (urlPermitida(c.imagen_url)) { try { return { ...c, fondo_directo: c.imagen_url, ...(await bajar(c.imagen_url, fetchFn)) }; } catch { return null; } }
@@ -368,7 +378,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
   }
 
   async function elegirFotos({ lugar, cands, territorio = '' }) {
-    const bloques = [{ type: 'text', text: `Lugar pedido: «${lugar}».${territorio ? ` Territorio propio: ${territorio}.` : ''} Candidatas:` }];
+    const bloques = [{ type: 'text', text: `Lugar pedido: «${lugar}».${territorio ? ` Territorio propio: ${territorio}${/san isidro/i.test(territorio) ? ' (el partido de la provincia de Buenos Aires, Argentina; NO el distrito de Lima, Perú: descartá toda foto que pueda ser de ahí)' : ''}.` : ''} Candidatas:` }];
     cands.forEach((c, i) => {
       bloques.push({ type: 'text', text: `Foto ${i + 1}${c.gusto ? ' (gustó)' : ''}: «${c.titulo}» — dominio de la página: ${dominioDe(c.pagina_url) || '(sin dato)'} — ${c.fuente}` });
       bloques.push({ type: 'image', source: { type: 'base64', media_type: c.tipo, data: c.bytes.toString('base64') } });
@@ -404,10 +414,10 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
 
   // Reparte los fondos del banco entre las versiones: el que tiene la luz y el plano pedidos; si no, el de la misma luz, el del mismo plano o cualquiera.
   // Nunca el mismo fondo dos veces en el momento. Solo del mismo tipo (foto o IA) que el modo actual. Devuelve, por versión, el fondo del banco o null.
-  function reusarDelBanco({ versiones, lugar, rotulo = '', project_id, escena = false }) {
+  function reusarDelBanco({ versiones, lugar, rotulo = '', project_id, escena = false, evitar = [], sinIa = false, terminos = [] }) {
     // en modo normal las fotos; una ESCENA también reusa sus fondos de IA (después de las fotos)
-    const tipos = iaActivo() ? ['ia'] : escena && escenasIaActivo() ? ['foto', 'ia'] : ['foto'];
-    const libres = banco?.disponible && project_id ? banco.fondosDe(project_id).filter((f) => tipos.includes(f.tipo) && (mismoLugar(f.lugar, lugar) || mismoRotulo(f, rotulo))).sort((a, b) => tipos.indexOf(a.tipo) - tipos.indexOf(b.tipo)) : [];
+    const tipos = sinIa ? ['foto'] : iaActivo() ? ['ia'] : escena && escenasIaActivo() ? ['foto', 'ia'] : ['foto'];
+    const libres = banco?.disponible && project_id ? banco.fondosDe(project_id).filter((f) => tipos.includes(f.tipo) && !evitar.includes(f.ref_url) && !evitar.includes(banco.url(f)) && !esHomonimo(f.referencia || {}, terminos) && (mismoLugar(f.lugar, lugar) || mismoRotulo(f, rotulo))).sort((a, b) => tipos.indexOf(a.tipo) - tipos.indexOf(b.tipo)) : [];
     const out = versiones.map(() => null), tomados = new Set(), fotosTomadas = new Set();
     // nunca la misma foto original dos veces en el momento (dos fondos del banco con la misma ref_url son la misma foto con otro tinte)
     const tomar = (i, ok) => { const f = libres.find((x) => !tomados.has(x.id) && !(x.tipo === 'foto' && x.ref_url && fotosTomadas.has(x.ref_url)) && ok(x)); if (f) { tomados.add(f.id); if (f.tipo === 'foto' && f.ref_url) fotosTomadas.add(f.ref_url); out[i] = f; } };
@@ -425,7 +435,8 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
   });
 
   // Devuelve, por versión: { chango, luz, plano } o { motivo }. Primero se reusan fondos del banco del proyecto; solo lo que falta se busca y se prepara.
-  //   versiones: [{ luz, plano, lado, linea1, linea2 }]; ctx: { territorio, nombre, foto_dirigente, portada_refs, project_id }
+  //   versiones: [{ luz, plano, lado, linea1, linea2 }]; ctx: { territorio, nombre, foto_dirigente, portada_refs, project_id, evitar?, sin_ia? }
+  //   evitar: fotos (o fondos del banco) que no pueden volver a salir; sin_ia: solo fotos reales (rehacer a pedido)
   async function porMomento({ momento, texto, versiones, ctx = {} }) {
     const sin = (motivo) => versiones.map(() => ({ motivo }));
     try {
@@ -433,7 +444,7 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
       const d = await decidir({ momento, texto, territorio: ctx.territorio || '', investigacion: ctx.investigacion || '', barrio: ctx.barrio || '' });
       if (d.motivo) return sin(d.motivo);
       const res = versiones.map(() => null);
-      reusarDelBanco({ versiones, lugar: d.lugar, rotulo: d.rotulo, project_id: ctx.project_id, escena: d.tipo === 'escena' }).forEach((f, i) => {
+      reusarDelBanco({ versiones, lugar: d.lugar, rotulo: d.rotulo, project_id: ctx.project_id, escena: d.tipo === 'escena', evitar: ctx.evitar, sinIa: ctx.sin_ia, terminos: terminosTerritorio({ territorio: ctx.territorio, investigacion: ctx.investigacion, barrio: ctx.barrio, deducidos: d.deducidos }) }).forEach((f, i) => {
         if (!f) return;
         banco.usar(f.id);
         res[i] = { luz: f.luz, plano: f.plano, reusado: true, chango: changoDe({ fondo_url: banco.url(f), fondo_tipo: f.tipo, luz: f.luz, plano: f.plano, v: versiones[i], ctx, referencia: f.referencia }) };
@@ -449,15 +460,22 @@ export function crearPortadas({ claude, fetchFn = fetch, env = process.env, log 
 
   // buscar fotos y elegir; después, por versión, la foto como fondo (o, con PORTADA_FONDO_IA=1, el fondo que genera fal)
   async function generar({ d, versiones, ctx, usadas = new Set() }) {
-    const ia = iaActivo();
+    const ia = iaActivo() && !ctx.sin_ia;
     const sin = (motivo) => versiones.map(() => ({ motivo }));
     if (ia && !env.FAL_KEY) return sin('Falta FAL_KEY');
     const terminos = terminosTerritorio({ territorio: ctx.territorio, investigacion: ctx.investigacion, barrio: ctx.barrio, deducidos: d.deducidos });
-    const cands = (await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs, terminos })).filter((c) => !usadas.has(c.imagen_url));
+    // La búsqueda queda en caché 30 días: sin sacar las que ya salieron en otros momentos, cada reel del mismo lugar elegía siempre las mismas.
+    const nunca = [...usadas, ...(ctx.evitar || [])], recientes = ctx.project_id ? banco?.fotosRecientes?.(ctx.project_id) || [] : [];
+    const buscar = async (evitar) => {
+      const cs = await candidatas({ lugar: d.lugar, consultas: d.consultas, refs: ctx.portada_refs, terminos, evitar });
+      return { cands: cs, fotos: cs.length ? await elegirFotos({ lugar: d.lugar, cands: cs, territorio: ctx.territorio || terminos[0] || '' }) : [] };
+    };
+    let { cands, fotos } = await buscar([...nunca, ...recientes]);
+    // sin ninguna foto nueva, antes que inventar una se repite una vieja
+    if (!fotos.length && recientes.length) { log(`[portadas] sin fotos nuevas de «${d.lugar}»: puede repetirse una`); ({ cands, fotos } = await buscar(nunca)); }
     // un LUGAR sin fotos usables también va con IA (Gero 12/12), pero como escena GENÉRICA de ese tipo: sin cartel ni edificio reconocible (no se inventa el lugar)
-    const sinFotos = (motivo) => (!ia && escenasIaActivo() ? escenaIa({ d: d.tipo === 'escena' ? d : { ...d, tipo: 'escena', rotulo: '', generica: true }, versiones, ctx, motivo }) : sin(motivo));
+    const sinFotos = (motivo) => (!ia && !ctx.sin_ia && escenasIaActivo() ? escenaIa({ d: d.tipo === 'escena' ? d : { ...d, tipo: 'escena', rotulo: '', generica: true }, versiones, ctx, motivo }) : sin(motivo));
     if (!cands.length) return sinFotos(`no encontré fotos usables de «${d.lugar}» que nombren el territorio`);
-    const fotos = await elegirFotos({ lugar: d.lugar, cands, territorio: ctx.territorio || terminos[0] || '' });
     if (!fotos.length) return sinFotos(`ninguna foto de «${d.lugar}» sirvió (gente o texto en el centro, marcas de agua, poca resolución o no era el lugar)`);
     // con menos fotos que versiones se reusan; si dos versiones comparten foto y también luz y plano, la segunda cambia de plano.
     // La luz es un tinte: «noche» solo con una foto de noche (y con ella, siempre); una foto de día nunca queda en «noche».
