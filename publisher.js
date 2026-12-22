@@ -130,7 +130,7 @@ async function tiktok(c, file, caption, log, _title, save, opts = {}) {
   if (fps && (fps < 23 || fps > 60)) throw new Error(`El video tiene ${fps} cuadros por segundo y TikTok pide entre 23 y 60: exportalo de nuevo a 30 cuadros por segundo y subilo otra vez.`);
   const auth = await tiktokAuth(c, save);
   const o = tiktokOptions(opts);
-  if (!o.privacy) throw new Error('Falta elegir quién puede ver el video en TikTok: abrí la publicación y elegí la privacidad.');
+  if (!o.privacy) throw new Error('Falta elegir quién puede ver el video en TikTok: abrí la publicación y elegí la privacidad, o dejala elegida en la cuenta (Cuentas → TikTok → «Lo que sale solo»).');
   if (o.brandContent && o.privacy === 'SELF_ONLY') throw new Error('TikTok no deja que el contenido de marca sea privado: elegí otra privacidad.');
   const { body: ci } = await call('TikTok', `${bases().tiktok}/v2/post/publish/creator_info/query/`, { method: 'POST', headers: auth, body: '{}' });
   const opciones = ci.data?.privacy_level_options || [];

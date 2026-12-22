@@ -768,12 +768,16 @@ function cuentasView() {
       <div class="ac-tot"><div><b>${live}</b><span>conectadas</span></div><div><b>${A.filter((a) => a.status === 'error').length}</b><span>con error</span></div><div><b>${fmtK(A.reduce((x, a) => x + (a.connected_as ? a.followers : 0), 0))}</b><span>seguidores</span></div></div></section>
     <p class="note"><b>Cómo se conecta:</b> cada cuenta entra por la vía oficial de su red, con el permiso de su dueño; ACM nunca guarda contraseñas. Los tokens quedan cifrados en el servidor y no se vuelven a mostrar.</p>
   </aside>`;
+  // TikTok: lo que ACM programa solo (planificador, Isi) sale con lo que la persona deja elegido acá; «Elegir en cada una» = lo pide la publicación
+  const ttAuto = (a) => { let o = {}; try { o = JSON.parse(a.tiktok_opciones || '{}'); } catch {}
+    const v = !o.privacy ? '' : o.privacy === 'PUBLIC_TO_EVERYONE' ? (o.allowComment ? 'pub-com' : 'pub') : o.privacy === 'MUTUAL_FOLLOW_FRIENDS' ? 'amigos' : 'yo';
+    return `<label class="small muted" style="display:block;margin-top:6px;text-align:left">Lo que sale solo<select class="input sm" data-act="tt-auto" aria-label="Privacidad de lo que ACM publica solo en esta cuenta">${[['', 'Elegir en cada una'], ['pub-com', 'Pública, con comentarios'], ['pub', 'Pública, sin comentarios'], ['amigos', 'Solo amigos'], ['yo', 'Solo yo']].map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('')}</select><span style="display:block">Al elegirla aceptás la <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener noreferrer">Confirmación de uso de música</a> de TikTok.</span></label>`; };
   const fila = (a) => `<tr data-id="${a.id}">
     <td>${a.network === 'tiktok' && a.status === 'conectada'
       ? `<button class="handle handle-btn" data-act="tt-videos" title="Ver los videos de la cuenta">${netBadge(a.network)}<div>${esc(accName(a))}<small>${NETS[a.network].name} · ver videos</small></div></button>`
       : `<div class="handle">${netBadge(a.network)}<div class="${a.connected_as ? '' : 'muted'}">${esc(accName(a))}<small>${NETS[a.network].name}</small></div></div>`}</td>
     ${state.project.publicos?.length ? `<td><select class="input sm ac-pub" data-act="acc-pub" aria-label="Público de la cuenta"><option value="">Cualquiera</option>${state.project.publicos.map((x) => `<option value="${esc(x.clave)}" ${a.publico === x.clave ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></td>` : ''}
-    <td class="r num ac-seg">${a.connected_as ? fmt(a.followers) : '—'}</td>
+    <td class="r num ac-seg">${a.connected_as ? fmt(a.followers) : '—'}${a.network === 'tiktok' && !isContent() ? ttAuto(a) : ''}</td>
     <td><span class="chip s-${a.status}" ${a.status === 'error' ? `title="${esc(a.last_error)}"` : ''}>${ACC_STATUS[a.status] || esc(a.status)}</span></td>
     <td class="small muted ac-cuando">${a.last_checked_at ? new Date(a.last_checked_at).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
     <td class="r nowrap">${a.manual ? '<button class="btn sm primary" data-act="manual-account">Cargar datos</button>' : `<button class="btn sm ${a.status === 'conectada' ? '' : 'primary'}" data-act="connect-account">${a.status === 'conectada' ? 'Ver conexión' : 'Conectar'}</button>`}
@@ -2926,6 +2930,11 @@ document.addEventListener('change', async (e) => {
   try {
     if (el.dataset.act === 'post-status') { await api(`/api/posts/${id}`, { method: 'PUT', body: { status: el.value } }); const x = state.posts.find((y) => y.id === id); if (x) x.status = el.value; toast('Publicación actualizada'); if (!el.closest('dialog')) render(); }
     if (el.dataset.act === 'pub-tipo') { const e = ESTILO_POR_TIPO[el.value]; if (e) $$('.pub-dim', el.closest('.pub-row')).forEach((g) => $$('input', g).forEach((i) => { i.checked = (e[g.dataset.dim] || []).includes(i.value); })); return; }
+    if (el.dataset.act === 'tt-auto') {
+      const o = { '': null, 'pub-com': { privacy: 'PUBLIC_TO_EVERYONE', allowComment: true }, pub: { privacy: 'PUBLIC_TO_EVERYONE' }, amigos: { privacy: 'MUTUAL_FOLLOW_FRIENDS', allowComment: true }, yo: { privacy: 'SELF_ONLY' } }[el.value];
+      const r = await api(`/api/accounts/${id}`, { method: 'PUT', body: { tiktok_opciones: o } }); const x = state.accounts.find((y) => y.id === id); if (x) x.tiktok_opciones = r.tiktok_opciones;
+      toast(o ? 'Listo: lo que ACM programe solo en esta cuenta sale así' : 'Cada publicación de TikTok va a pedir la privacidad'); return;
+    }
     if (el.dataset.act === 'acc-pub') { await api(`/api/accounts/${id}`, { method: 'PUT', body: { publico: el.value } }); const x = state.accounts.find((y) => y.id === id); if (x) x.publico = el.value; toast(el.value ? `Ahora le habla a ${pubName(el.value)}` : 'Recibe de cualquier público'); }
     if (el.dataset.act === 'reel-title' && el.value.trim()) { await api(`/api/reels/${id}`, { method: 'PUT', body: { title: el.value.trim() } }); toast('Título guardado'); }
   } catch (err) { fail(err); }

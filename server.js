@@ -137,6 +137,9 @@ if (!cols('reels').includes('editor_edition_id')) db.exec('ALTER TABLE reels ADD
 // Drive de crudos (17/12): la carpeta de Drive del proyecto y lo que ya se trajo de ahí (aunque después se borre el crudo, no vuelve a entrar)
 if (!cols('projects').includes('drive_carpeta')) db.exec("ALTER TABLE projects ADD COLUMN drive_carpeta TEXT DEFAULT ''");
 // desde cuándo cuenta la carpeta: lo subido antes de vincularla no entra (Gero, 21/12: la carpeta «Posse» trae meses de días viejos). Vacío = todo.
+// TikTok (aprobado 22/12): lo que ACM programa solo (planificador, Isi) no pasa por el formulario de la publicación; cada cuenta guarda
+// la privacidad e interacciones que eligió una persona para esos casos. Vacío = cada publicación pide que la elijan a mano.
+if (!cols('accounts').includes('tiktok_opciones')) db.exec("ALTER TABLE accounts ADD COLUMN tiktok_opciones TEXT DEFAULT ''");
 if (!cols('projects').includes('drive_desde')) db.exec("ALTER TABLE projects ADD COLUMN drive_desde TEXT DEFAULT ''");
 if (!cols('reels').includes('origen')) db.exec("ALTER TABLE reels ADD COLUMN origen TEXT DEFAULT ''");
 db.exec(`CREATE TABLE IF NOT EXISTS drive_archivos (file_id TEXT PRIMARY KEY, project_id INTEGER, reel_id INTEGER, nombre TEXT DEFAULT '',
@@ -1034,6 +1037,12 @@ app.put('/api/accounts/:id', (req, res) => {
     if (req.body?.followers !== undefined) data.followers = Math.max(0, Math.round(Number(req.body.followers) || 0));
     if (req.body?.handle !== undefined) { const h = String(req.body.handle || '').trim().replace(/^@/, '').slice(0, 80); if (h) { data.handle = h; data.connected_as = '@' + h; } }
     if (req.body?.status === 'pausada' || req.body?.status === 'activa') { update('accounts', a.id, data); return res.json(accountOut(get('SELECT * FROM accounts WHERE id = ?', a.id))); }
+  }
+  if (req.body?.tiktok_opciones !== undefined) {
+    if (a.network !== 'tiktok') return res.status(400).json({ error: 'Eso es solo para cuentas de TikTok' });
+    const o = req.body.tiktok_opciones && typeof req.body.tiktok_opciones === 'object' ? tiktokOptions(req.body.tiktok_opciones) : null;
+    if (o?.brandContent && o.privacy === 'SELF_ONLY') return res.status(400).json({ error: 'TikTok no deja que el contenido de marca sea privado' });
+    data.tiktok_opciones = o?.privacy ? JSON.stringify(o) : '';
   }
   if (a.aislada && data.posts_per_day !== undefined) data.posts_per_day = Math.min(AISLADA_POR_DIA, Math.max(0, Number(data.posts_per_day) || 0)); // la de prueba no publica más
   delete data.aislada; delete data.kind;
@@ -2245,7 +2254,7 @@ async function tick() {
     const waiting = []; // de un recorte, fuera del horario: quedan 'programado' y salen cuando se abre la ventana
     for (;;) {
       const now = localNow();
-      const p = get(`SELECT p.*, r.clip_id, a.network, a.handle AS acc_handle, a.status AS acc_status, a.creds, a.id AS acc_id, r.file, r.storage, r.archived_at, r.expires_at AS reel_expires, r.title, r.caption, r.hashtags, r.cover AS reel_cover, pr.propaganda_until
+      const p = get(`SELECT p.*, r.clip_id, a.network, a.handle AS acc_handle, a.status AS acc_status, a.creds, a.id AS acc_id, a.tiktok_opciones, r.file, r.storage, r.archived_at, r.expires_at AS reel_expires, r.title, r.caption, r.hashtags, r.cover AS reel_cover, pr.propaganda_until
         FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id JOIN projects pr ON pr.id = p.project_id
         WHERE p.status = 'programado' AND pr.demo = 0 AND p.scheduled_at <= ? ${waiting.length ? `AND p.id NOT IN (${waiting.join(',')})` : ''} ORDER BY p.scheduled_at LIMIT 1`, now);
       if (!p) break;
@@ -2272,6 +2281,8 @@ async function tick() {
       try {
         const r = await traced({ kind: 'publicacion', title: `${p.title} en ${({ instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube' })[p.network]}`, project_id: p.project_id, account_id: p.acc_id, post_id: p.id, network: p.network, secrets: Object.values(creds) },
           async () => { let opts = {}; try { opts = p.options ? JSON.parse(p.options) : {}; } catch {}
+            // sin privacidad elegida en la publicación (la programó ACM solo): la que dejó elegida una persona en la cuenta
+            if (p.network === 'tiktok' && !opts.privacy && p.tiktok_opciones) { try { opts = { ...JSON.parse(p.tiktok_opciones), ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v)) }; } catch {} }
             opts.portada = await portadaParaPublicar(p.reel_cover);
             if (p.network === 'instagram' && p.storage === 'r2') opts.videoUrl = await getUrl(p.file, 3 * 3600);
             const x = await publish(p.network, creds, file, postText(p), p.title, save, (m) => console.log(`[publicar ${p.id}] ${m}`), opts); return { ...x, summary: x.url || x.note || 'Publicado' }; });
