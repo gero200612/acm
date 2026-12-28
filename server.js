@@ -20,7 +20,7 @@ import { initTrace, traced, mask } from './trace.js';
 import { runBanco } from './banco.js';
 import { probe, review } from './mp4probe.js';
 import { verificarPublicadas } from './verificar-publicadas.js';
-import { driveReady, driveEmail, carpetaId, listarVideos, bajar as driveBajar, VIDEO_DRIVE } from './drive.js';
+import { driveReady, driveEmail, carpetaId, listarVideos, nombreEditado, bajar as driveBajar, VIDEO_DRIVE } from './drive.js';
 import { r2Ready, uploadFile as r2UploadFile, putUrl, getUrl, getDownloadUrl, head as r2Head, remove as r2Remove, download as r2Download, MAX_UPLOAD } from './storage.js';
 import { postBlocked, pautaNumbers, PROJECT_KINDS, defaultAdsNetworks, scheduleBlocked, withinWindow, NETWORK_CAPS, reviewMode, bestSlots, clipBase } from './rules.js';
 import { FIELDS, makeVault, publicFields, mergeFields, testConnection } from './connections.js';
@@ -145,6 +145,9 @@ if (!cols('reels').includes('solo_red')) db.exec("ALTER TABLE reels ADD COLUMN s
 db.exec("UPDATE reels SET solo_red = 'tiktok' WHERE clip_id LIKE 'narrador-tt-%' AND solo_red = ''");
 if (!cols('accounts').includes('tiktok_opciones')) db.exec("ALTER TABLE accounts ADD COLUMN tiktok_opciones TEXT DEFAULT ''");
 if (!cols('projects').includes('drive_desde')) db.exec("ALTER TABLE projects ADD COLUMN drive_desde TEXT DEFAULT ''");
+if (!cols('projects').includes('drive_editados')) db.exec("ALTER TABLE projects ADD COLUMN drive_editados TEXT DEFAULT ''");
+db.exec(`CREATE TABLE IF NOT EXISTS drive_editados (file_id TEXT PRIMARY KEY, project_id INTEGER, reel_id INTEGER, nombre TEXT DEFAULT '',
+  error TEXT DEFAULT '', intentos INTEGER DEFAULT 0, at TEXT DEFAULT (datetime('now')))`);
 if (!cols('reels').includes('origen')) db.exec("ALTER TABLE reels ADD COLUMN origen TEXT DEFAULT ''");
 db.exec(`CREATE TABLE IF NOT EXISTS drive_archivos (file_id TEXT PRIMARY KEY, project_id INTEGER, reel_id INTEGER, nombre TEXT DEFAULT '',
   estado TEXT DEFAULT '', error TEXT DEFAULT '', intentos INTEGER DEFAULT 0, at TEXT DEFAULT (datetime('now')))`);
@@ -726,7 +729,7 @@ function update(table, id, data) {
   if (!keys.length) return;
   run(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => data[k]), id);
 }
-const P_FIELDS = ['territorio', 'name', 'role', 'org', 'election_date', 'propaganda_until', 'padron', 'color', 'notes', 'demo', 'kind', 'ads_networks', 'review_mode', 'score_weights', 'publicos', 'marca', 'drive_carpeta', 'drive_desde'];
+const P_FIELDS = ['territorio', 'name', 'role', 'org', 'election_date', 'propaganda_until', 'padron', 'color', 'notes', 'demo', 'kind', 'ads_networks', 'review_mode', 'score_weights', 'publicos', 'marca', 'drive_carpeta', 'drive_desde', 'drive_editados'];
 const FUENTES = ['bootzy']; // vacío = la del editor
 function limpiarMarca(v) {
   let m = v; if (typeof m === 'string') { try { m = JSON.parse(m || '{}'); } catch { return null; } }
@@ -903,6 +906,17 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
       if (id !== (p.drive_carpeta || '')) data.drive_desde = id ? new Date().toISOString() : '';
     }
   }
+  if ('drive_editados' in data) {
+    // la carpeta de videos ya editados (puede estar dentro de la de crudos, pero no ser la misma)
+    const id = carpetaId(data.drive_editados);
+    if (req.user?.role !== 'general') { if (id !== (p.drive_editados || '')) return res.status(403).json({ error: 'La carpeta de Drive la cambia un administrador general' }); delete data.drive_editados; }
+    else {
+      if (id === null) return res.status(400).json({ error: 'La carpeta de videos editados va como link de la carpeta (drive.google.com/drive/folders/…)' });
+      if (id && id === ('drive_carpeta' in data ? data.drive_carpeta : p.drive_carpeta)) return res.status(400).json({ error: 'La carpeta de editados no puede ser la misma que la de crudos' });
+      if (id && get('SELECT id FROM projects WHERE (drive_editados = ? AND id != ?) OR drive_carpeta = ?', id, p.id, id)) return res.status(400).json({ error: 'Esa carpeta de Drive ya está en uso' });
+      data.drive_editados = id;
+    }
+  }
   if (desdePedido !== undefined && !('drive_desde' in data)) {
     // traer días de antes de vincular la carpeta (p. ej. «desde el 18/12»): solo general; vacío = todo lo de la carpeta
     if (req.user?.role !== 'general') return res.status(403).json({ error: 'Desde cuándo se trae lo de Drive lo cambia un administrador general' });
@@ -911,7 +925,7 @@ app.put('/api/projects/:id', upload.single('photo'), (req, res) => {
     data.drive_desde = t ? new Date(ms).toISOString() : '';
   }
   update('projects', p.id, data);
-  if (data.drive_carpeta || 'drive_desde' in data) setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 1000);
+  if (data.drive_carpeta || data.drive_editados || 'drive_desde' in data) setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 1000);
   res.json(projectSummary(get('SELECT * FROM projects WHERE id = ?', p.id)));
 });
 // Foto del dirigente para reconocerlo en las portadas: se achica a JPEG ≤ 300 KB con ffmpeg y queda como data-URI en el proyecto
@@ -1282,14 +1296,59 @@ const TOMA_MAX_S = 20 * 60, DIA_MAX_S = 3 * 3600; // tope de duración: un archi
 // (18/12) las tomas que fallaron por el audio espacial del iPhone se reintentan: ya se elige una pista legible
 try { run("UPDATE drive_archivos SET intentos = 0, estado = '' WHERE estado = 'error' AND error LIKE '%codec none%'"); } catch {}
 try { for (const f of fs.readdirSync(UPLOADS)) if (/^dia-[0-9a-f-]{36}$/.test(f)) fs.rmSync(path.join(UPLOADS, f), { recursive: true, force: true }); } catch {}
+// Drive de editados (28/12): los videos ya terminados que dejan en Drive entran de a uno como versión lista, PENDIENTE de aprobación
+// (al aprobarla, el planificador la reparte). El texto es el original si el nombre trae el código de Instagram y la publicación está
+// en la Investigación; si no, el título. Todas las cuentas suben todos los videos (Gero, 28/12): va una copia por público (sin los del
+// narrador) con el mismo recorte base, así el planificador deja al menos un día entre la misma en dos públicos.
+async function importarEditados(p, videos) {
+  const narrador = String(process.env.ACM_NARRADOR || '').split(',').map((x) => x.trim());
+  const conCuenta = new Set(all("SELECT DISTINCT publico FROM accounts WHERE project_id = ? AND status = 'conectada'", p.id).map((a) => a.publico));
+  const publicos = publicosDe(p.id).map((x) => x.clave).filter((k) => conCuenta.has(k) && !narrador.includes(`${p.id}:${k}`));
+  for (const v of [...videos].sort((a, b) => String(a.name).localeCompare(String(b.name), 'es', { numeric: true }))) {
+    const ya = get('SELECT reel_id, intentos FROM drive_editados WHERE file_id = ?', v.id);
+    if (ya?.reel_id || ya?.intentos >= 3) continue;
+    const id = crypto.randomUUID(), tmp = path.join(UPLOADS, `tmp-edi-${id}`);
+    try {
+      if (!(v.size > 0) || v.size > MAX_UPLOAD) throw new Error(v.size > 0 ? 'pesa más de lo permitido' : 'Drive no dice cuánto pesa');
+      const size = await driveBajar(v.id, tmp, MAX_UPLOAD);
+      if (!formatoSeguro(tmp)) throw new Error('no es un video MP4/MOV/WebM');
+      const ext = (VIDEO_DRIVE.exec(v.name || '')?.[0] || '.mp4').toLowerCase(), m = probe(tmp) || {};
+      const { titulo, codigo } = nombreEditado(v.name);
+      const texto = (codigo && get("SELECT text FROM knowledge WHERE project_id = ? AND kind = 'publicacion' AND instr(source, ?) > 0", p.id, `/${codigo}`)?.text) || titulo;
+      let reel = null;
+      for (const publico of publicos.length ? publicos : ['']) {
+        const clip = `drive-${v.id}${publico ? `~${publico}` : ''}`;
+        const hecha = get('SELECT id FROM reels WHERE project_id = ? AND clip_id = ?', p.id, clip); // un intento anterior llegó hasta acá
+        if (hecha) { reel ??= hecha.id; continue; }
+        const file = `p${p.id}-${crypto.randomUUID()}${ext}`; // un archivo por copia: borrar una no rompe las otras
+        let storage = 'local';
+        if (r2Ready()) { await r2UploadFile(file, tmp, { '.mov': 'video/quicktime', '.webm': 'video/webm' }[ext] || 'video/mp4'); storage = 'r2'; } else fs.copyFileSync(tmp, path.join(UPLOADS, file));
+        const r = run("INSERT INTO reels (project_id, title, caption, file, original_name, size, duration, width, height, kind, storage, clip_id, review, status, publico, origen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'listo', ?, ?, 'pendiente', 'borrador', ?, 'drive')",
+          p.id, titulo, texto, file, String(v.name), size, m.duration ?? null, m.width ?? null, m.height ?? null, storage, clip, publico);
+        reel ??= Number(r.lastInsertRowid);
+        encolarVistas([{ id: Number(r.lastInsertRowid) }]);
+      }
+      run("INSERT INTO drive_editados (file_id, project_id, reel_id, nombre) VALUES (?, ?, ?, ?) ON CONFLICT(file_id) DO UPDATE SET reel_id = excluded.reel_id, error = '', at = datetime('now')", v.id, p.id, reel, v.name);
+      console.log(`drive editados: «${titulo}» para aprobar (p${p.id})`);
+    } catch (e) {
+      run("INSERT INTO drive_editados (file_id, project_id, nombre, error, intentos) VALUES (?, ?, ?, ?, 1) ON CONFLICT(file_id) DO UPDATE SET error = excluded.error, intentos = intentos + 1, at = datetime('now')", v.id, p.id, v.name, mask(e.message).slice(0, 300));
+      console.error(`drive editados «${v.name}»:`, e.message);
+    } finally { fs.rmSync(tmp, { force: true }); }
+  }
+}
 let driveCorriendo = false;
 async function cicloDrive() {
   if (driveCorriendo || !driveReady()) return;
   driveCorriendo = true;
   try {
+    for (const p of all("SELECT id, drive_editados FROM projects WHERE drive_editados != ''")) {
+      try { await importarEditados(p, await listarVideos(p.drive_editados)); }
+      catch (e) { console.error(`drive editados p${p.id}:`, e.message); }
+    }
+    const excluir = new Set(all("SELECT drive_editados AS c FROM projects WHERE drive_editados != ''").map((x) => x.c));
     for (const p of all("SELECT id, drive_carpeta, drive_desde FROM projects WHERE drive_carpeta != ''")) {
       let videos;
-      try { videos = await listarVideos(p.drive_carpeta); }
+      try { videos = await listarVideos(p.drive_carpeta, { excluir }); }
       catch (e) { console.error(`drive p${p.id}:`, e.message); continue; }
       const dias = new Map();
       for (const v of videos) {
@@ -1385,10 +1444,11 @@ async function armarDia(pid, carpeta, vs) {
 }
 // lo que muestra Ajustes: si la cuenta de servicio está cargada, con qué mail compartir y cómo va la carpeta
 app.get('/api/projects/:id/drive', (req, res) => {
-  const p = get('SELECT drive_carpeta FROM projects WHERE id = ?', req.params.id);
+  const p = get('SELECT drive_carpeta, drive_editados FROM projects WHERE id = ?', req.params.id);
   if (!p) return res.status(404).json({ error: 'No existe' });
   const n = (estado) => get('SELECT count(*) AS n FROM drive_archivos WHERE project_id = ? AND estado = ?', req.params.id, estado).n;
-  res.json({ listo: driveReady(), email: driveEmail(), carpeta: p.drive_carpeta, importados: n('importado'), errores: all("SELECT nombre, error FROM drive_archivos WHERE project_id = ? AND estado = 'error' ORDER BY at DESC LIMIT 5", req.params.id) });
+  res.json({ listo: driveReady(), email: driveEmail(), carpeta: p.drive_carpeta, carpeta_editados: p.drive_editados, importados: n('importado'), errores: all("SELECT nombre, error FROM drive_archivos WHERE project_id = ? AND estado = 'error' ORDER BY at DESC LIMIT 5", req.params.id),
+    editados: get('SELECT count(*) AS n FROM drive_editados WHERE project_id = ? AND reel_id IS NOT NULL', req.params.id).n, editados_errores: all("SELECT nombre, error FROM drive_editados WHERE project_id = ? AND reel_id IS NULL AND error != '' ORDER BY at DESC LIMIT 5", req.params.id) });
 });
 if (process.env.ACM_DRIVE === 'on' || (process.env.ACM_SCHEDULER !== 'off' && process.env.ACM_DRIVE !== 'off')) { setInterval(() => cicloDrive().catch((e) => console.error('drive:', e.message)), Number(process.env.ACM_DRIVE_MS) || 5 * 60e3); setTimeout(() => cicloDrive().catch((e) => console.error('drive:', e.message)), 45e3); }
 async function sendToEditor(r) {

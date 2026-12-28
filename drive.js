@@ -50,7 +50,8 @@ async function api(ruta, q) {
 }
 
 // todos los videos de la carpeta y de sus subcarpetas (a lo ancho, con tope para no perderse en árboles enormes)
-export async function listarVideos(raiz, { maxCarpetas = 200 } = {}) {
+// excluir: carpetas (y lo de adentro) que no se miran, p. ej. la de videos editados cuando está dentro de la de crudos
+export async function listarVideos(raiz, { maxCarpetas = 200, excluir = new Set() } = {}) {
   // el nombre de la carpeta raíz: es el nombre del día de grabación de lo que está suelto adentro (p. ej. «14/12»)
   const nombreRaiz = (await api(`files/${encodeURIComponent(raiz)}`, { fields: 'name', supportsAllDrives: 'true' }).catch(() => ({}))).name || '';
   const out = [], vistas = new Set(), cola = [{ id: raiz, ruta: '', dia: { id: raiz, nombre: nombreRaiz } }];
@@ -63,6 +64,7 @@ export async function listarVideos(raiz, { maxCarpetas = 200 } = {}) {
       const j = await api('files', { q: `'${c.id}' in parents and trashed = false`, fields: 'nextPageToken, files(id, name, mimeType, size, md5Checksum, createdTime)', pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', ...(pageToken ? { pageToken } : {}) });
       for (const f of j.files || []) {
         // el día: lo suelto en la raíz es de la raíz; cada carpeta de primer nivel es un día y lo de adentro se suma a ese día
+        if (f.mimeType === CARPETA && excluir.has(f.id)) continue;
         if (f.mimeType === CARPETA) cola.push({ id: f.id, ruta: c.ruta ? `${c.ruta}/${f.name}` : f.name, dia: c.id === raiz ? { id: f.id, nombre: f.name } : c.dia });
         else if (VIDEO_DRIVE.test(f.name || '') || String(f.mimeType || '').startsWith('video/')) out.push({ ...f, size: Number(f.size) || 0, carpeta: c.ruta, carpeta_id: c.dia.id, carpeta_nombre: c.dia.nombre });
       }
@@ -81,4 +83,12 @@ export async function bajar(id, destino, tope) {
   const contar = new Transform({ transform(c, _e, cb) { n += c.length; cb(n > tope ? new Error('Pesa más de lo permitido') : null, c); } });
   await pipeline(Readable.fromWeb(r.body), contar, fs.createWriteStream(destino));
   return fs.statSync(destino).size;
+}
+
+// «04_2026-12-17_una-segunda-parte-de-mi-recorrido_DhERQ1Fh9WB.mp4» → título legible y, si lo trae, el código de la publicación de Instagram
+export function nombreEditado(nombre) {
+  const base = String(nombre || '').replace(/\.[a-z0-9]{2,4}$/i, '');
+  const m = /^(?:\d+_)?\d{4}-\d{2}-\d{2}_(.+)_([\w-]{11})$/.exec(base);
+  const t = (m ? m[1].replace(/-/g, ' ') : base.replace(/[_-]+/g, ' ')).replace(/\s+/g, ' ').trim();
+  return { titulo: (t.charAt(0).toUpperCase() + t.slice(1)).slice(0, 200) || 'Video de Drive', codigo: m ? m[2] : '' };
 }

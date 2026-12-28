@@ -1835,7 +1835,8 @@ function projectSettings(p) {
       ${p.tiene_foto_dirigente ? '<span class="chip s-conectada">Cargada</span><button type="button" class="btn sm danger" data-act="foto-dir-del">Quitar</button>' : '<span class="small muted">Sin foto</span>'}</div>
       <span class="hint">Sirve para reconocerlo en el video. Se achica sola a menos de 300 KB (JPG, PNG o WebP, hasta 15 MB).</span></div>
     <div class="aj-sep">Material</div>
-    <label class="field">Carpeta de Drive<input class="input" name="drive_carpeta" value="${p.drive_carpeta ? `https://drive.google.com/drive/folders/${esc(p.drive_carpeta)}` : ''}" placeholder="https://drive.google.com/drive/folders/…"><span class="hint" id="aj-drive">Los videos que suban ahí (y en sus subcarpetas) entran como crudos, sin mandarse al editor.</span></label>
+    <label class="field">Carpeta de Drive con crudos<input class="input" name="drive_carpeta" value="${p.drive_carpeta ? `https://drive.google.com/drive/folders/${esc(p.drive_carpeta)}` : ''}" placeholder="https://drive.google.com/drive/folders/…"><span class="hint" id="aj-drive">Los videos que suban ahí (y en sus subcarpetas) entran como crudos, sin mandarse al editor.</span></label>
+    <label class="field">Carpeta de Drive con videos editados<input class="input" name="drive_editados" value="${p.drive_editados ? `https://drive.google.com/drive/folders/${esc(p.drive_editados)}` : ''}" placeholder="https://drive.google.com/drive/folders/…"><span class="hint" id="aj-drive-ed">Cada video entra terminado, para aprobar. Va una copia para cada público, así todas las cuentas suben todos los videos.</span></label>
     <div class="aj-sep">Campaña</div>
     <label class="field">Tipo de proyecto<select class="input" name="kind">${[['club', 'Club o institución'], ['politica', 'Política'], ['comercial', 'Comercial']].map(([v, t]) => `<option value="${v}" ${(p.kind || 'club') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <div class="field">Revisión de recortes<input type="hidden" name="review_mode" value="${p.review_mode === 'auto' ? 'auto' : 'manual'}">
@@ -2628,6 +2629,8 @@ function afterRender(r) {
     const h = $('#aj-drive'); if (!h) return;
     h.textContent = !d.listo ? 'Falta cargar en el servidor la cuenta de servicio de Google (ACM_DRIVE_SA).'
       : `Compartí la carpeta como lector con ${d.email}. Los videos (no las fotos) entran como crudos cada 5 minutos, sin mandarse al editor.${d.carpeta ? ` Traídos: ${d.importados}.` : ''}${d.errores.length ? ` Con error: ${d.errores.map((e) => `${e.nombre} (${e.error})`).join('; ')}.` : ''}`;
+    const e2 = $('#aj-drive-ed');
+    if (e2 && d.carpeta_editados) e2.textContent += ` Traídos: ${d.editados}.${d.editados_errores.length ? ` Con error: ${d.editados_errores.map((e) => `${e.nombre} (${e.error})`).join('; ')}.` : ''}`;
   }).catch(() => {});
   const pf = $('#project-form');
   if (pf && r.view === 'project') wireKindDefaults(pf);
