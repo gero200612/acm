@@ -921,9 +921,11 @@ const selOn = () => !!state.sel;
 const selMark = (r) => selOn() ? `<button type="button" class="sel-hit" data-act="sel-one" aria-label="Seleccionar" aria-pressed="${state.sel.has(r.id)}"><span class="sel-box">${icon('check', 14)}</span></button>`
   : `<button class="icon-btn danger reel-del" data-act="del-reel" title="Borrar ${r.kind === 'crudo' ? 'crudo' : 'video'}" aria-label="Borrar ${r.kind === 'crudo' ? 'crudo' : 'video'}">${icon('trash', 16)}</button>`;
 // lo que se ve en el filtro actual: con «Todos», los crudos y los listos que no salen de ningún crudo (las ediciones van dentro de su crudo)
+// un listo ya programado o publicado: en Todos no se muestra suelto (y «Seleccionar todo» no lo agarra)
+const yaPaso = (r) => ['Programado', 'Publicado'].includes(reelState(r)[1]);
 function selVisibles() {
   const ALL = state.reels, F = state.reelFilter || 'todos', ids = new Set(ALL.filter((r) => r.kind === 'crudo').map((r) => r.id));
-  return ALL.filter((r) => F === 'crudo' ? r.kind === 'crudo' : F === 'listo' ? r.kind !== 'crudo' : r.kind === 'crudo' || !ids.has(r.source_id)).map((r) => r.id);
+  return ALL.filter((r) => F === 'crudo' ? r.kind === 'crudo' : F === 'listo' ? r.kind !== 'crudo' : r.kind === 'crudo' || (!ids.has(r.source_id) && !yaPaso(r))).map((r) => r.id);
 }
 // ids elegidos + las ediciones de cada crudo elegido (es lo que de verdad se borra)
 function selAlcance(ids) {
@@ -991,8 +993,10 @@ function reelsView() {
   // Todos: cada crudo es una tarjeta con sus ediciones adentro (nunca sueltas); abajo, solo los listos que no salen de ningún crudo.
   // Listos: todos los listos, también las ediciones, para repartirlos. Crudos: solo las tarjetas de crudo.
   const ids = new Set(ALL.filter((r) => r.kind === 'crudo').map((r) => r.id));
-  const crudos = R.filter((r) => r.kind === 'crudo'), listos = F === 'todos' ? R.filter((r) => r.kind !== 'crudo' && !ids.has(r.source_id)) : R.filter((r) => r.kind !== 'crudo');
-  const grid = R.length ? `${crudos.length ? `<div class="cd-list">${crudos.map(crudoCard).join('')}</div>` : ''}${listos.length ? `${F === 'todos' && crudos.length ? '<h3 class="h3 cd-sec">Listos sin crudo</h3>' : ''}<div class="reels">${listos.map(cardListo).join('')}</div>` : ''}`
+  // En Todos, un listo sin crudo que ya se programó o publicó sale de la vista (Gero, 28/12): sigue en Calendario y en el filtro Listos.
+  const sueltos = R.filter((r) => r.kind !== 'crudo' && !ids.has(r.source_id)), pasados = F === 'todos' ? sueltos.filter(yaPaso).length : 0;
+  const crudos = R.filter((r) => r.kind === 'crudo'), listos = F === 'todos' ? sueltos.filter((r) => !yaPaso(r)) : R.filter((r) => r.kind !== 'crudo');
+  const grid = R.length ? `${crudos.length ? `<div class="cd-list">${crudos.map(crudoCard).join('')}</div>` : ''}${listos.length ? `${F === 'todos' && crudos.length ? '<h3 class="h3 cd-sec">Listos sin crudo</h3>' : ''}<div class="reels">${listos.map(cardListo).join('')}</div>` : ''}${pasados ? `<p class="note">${pasados} ${pasados === 1 ? 'video listo ya está programado o publicado' : 'videos listos ya están programados o publicados'}: <a href="#/p/${state.project.id}/calendario">verlos en el Calendario</a>.</p>` : ''}`
     : `<div class="card empty rl-empty"><h2 class="h2">Todavía no hay videos</h2><p>Arrastrá los videos ya editados a la izquierda.</p></div>`;
   if (state.sel && !ALL.length) state.sel = null;
   const top = ALL.length ? `<div class="rl-top">${filt}${selOn() ? '' : `<button type="button" class="btn sm" data-act="sel-start">${icon('check', 14)} Seleccionar</button>`}</div>${selOn() ? selBar() : ''}` : '';
