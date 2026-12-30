@@ -56,10 +56,12 @@ const READERS = {
     }
     if (views === null) throw falla || new Error('Meta no devolvió las vistas del reel.');
     const avg = m.post_video_avg_time_watched === null || m.post_video_avg_time_watched === undefined ? null : m.post_video_avg_time_watched / 1000;
-    const f = new URLSearchParams({ fields: 'likes.summary(true).limit(0),comments.summary(true).limit(0),shares', access_token: c.pageAccessToken });
-    const s = await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}?${f}`);
+    // los conteos sociales son un extra: si Meta rechaza uno, no se pierden las vistas ni los otros
+    const campo = async (fields) => { try { return await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}?${new URLSearchParams({ fields, access_token: c.pageAccessToken })}`); } catch (e) { falla ||= e; return {}; } };
+    const [l, k, s] = await Promise.all(['likes.summary(true).limit(0)', 'comments.summary(true).limit(0)', 'shares'].map(campo));
     return { views, reach: null, avg_watch_s: avg, completion: completionOf(avg, o.duration),
-      likes: num(s.likes?.summary?.total_count), comments: num(s.comments?.summary?.total_count), shares: num(s.shares?.count) };
+      likes: num(l.likes?.summary?.total_count), comments: num(k.comments?.summary?.total_count), shares: num(s.shares?.count),
+      note: falla ? mask(`lectura parcial: ${falla.message}`, [c.pageAccessToken]).slice(0, 300) : '' };
   },
   // YouTube Data API (videos?part=statistics) y, para el tiempo de visualización, YouTube Analytics (si falla, se devuelve lo de Data con una nota)
   async youtube(c, id, o) {
@@ -183,6 +185,9 @@ export function totalViews(db, projectId, { aisladas = false } = {}) {
   const redes = db.prepare(`SELECT a.network, count(*) AS posts, sum(COALESCE(m.views, m.reach, 0)) AS views, sum(m.id IS NULL) AS sin_medir
     FROM posts p JOIN accounts a ON a.id = p.account_id LEFT JOIN post_metrics m ON m.id = ${ULTIMA_MEDICION()}
     WHERE p.project_id = ? AND p.status = 'publicado' ${aisladas ? '' : 'AND a.aislada = 0'} GROUP BY a.network ORDER BY views DESC`).all(projectId);
+  // por qué falta medir una red (lo que contestó en la última lectura fallida); solo para quien ve todas las cuentas
+  if (aisladas) for (const x of redes) if (x.sin_medir) x.error = db.prepare(`SELECT m.note FROM post_metrics m JOIN posts p ON p.id = m.post_id JOIN accounts a ON a.id = p.account_id
+    WHERE p.project_id = ? AND a.network = ? AND m.views IS NULL AND m.reach IS NULL AND m.note NOT IN ('', 'pauta', 'manual') ORDER BY m.id DESC LIMIT 1`).get(projectId, x.network)?.note || '';
   const suma = (k) => redes.reduce((n, x) => n + x[k], 0);
   return { views: suma('views'), posts: suma('posts'), sin_medir: suma('sin_medir'), redes };
 }

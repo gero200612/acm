@@ -317,7 +317,8 @@ function cases(video, sim) {
       const ig = await readMetrics('instagram', IG, 'M1', { duration: 15 });
       eq([ig.views, ig.reach, ig.avg_watch_s, ig.completion, ig.likes, ig.comments, ig.shares], [1500, 1100, 4.5, 0.3, 90, 12, 8], 'Instagram');
       const fb = await readMetrics('facebook', IG, 'V1', { duration: 12 });
-      eq([fb.views, fb.reach, fb.avg_watch_s, fb.completion, fb.likes, fb.comments, fb.shares], [800, null, 3, 0.25, 40, 5, 3], 'Facebook (sin alcance: Meta lo dio de baja)');
+      eq([fb.views, fb.reach, fb.avg_watch_s, fb.completion, fb.likes, fb.comments, fb.shares], [800, null, 3, 0.25, 40, 5, null], 'Facebook (sin alcance; si rechaza los compartidos, no se pierden las vistas)');
+      eq(/lectura parcial.*shares/.test(fb.note), true, 'Facebook deja nota de lo que faltó');
       process.env.ACM_YT_ANALYTICS = '1';
       const yt = await readMetrics('youtube', { clientId: 'c', clientSecret: 's', refreshToken: 'r' }, 'Y1');
       eq([yt.views, yt.avg_watch_s, yt.completion, yt.likes, yt.comments, yt.shares], [2000, 9, 0.6, 150, 20, 30], 'YouTube');
@@ -373,6 +374,9 @@ function cases(video, sim) {
       eq([t.views, t.posts, t.sin_medir], [26000, 3, 1], 'total con Isi, sin la de prueba');
       eq(t.redes.map((x) => [x.network, x.views]), [['instagram', 25900], ['youtube', 100]], 'por red');
       eq(totalViews(d, 1, { aisladas: true }).views, 26007, 'un general ve también la de prueba');
+      d.exec("INSERT INTO post_metrics (post_id, note) VALUES (6, 'Meta respondió: X')");
+      eq(totalViews(d, 1, { aisladas: true }).redes.find((x) => x.network === 'instagram').error, 'Meta respondió: X', 'un general ve por qué falta medir');
+      eq(totalViews(d, 1).redes.some((x) => 'error' in x), false, 'los demás no ven el error');
       eq(totalViews(d, 99), { views: 0, posts: 0, sin_medir: 0, redes: [] }, 'proyecto vacío');
     }],
     ['Métricas', 'El puntaje premia más personas del público por dólar con los pesos por defecto', () => {

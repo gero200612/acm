@@ -112,6 +112,7 @@ export function startSimulator(port = 0) {
       if (pedidas.includes('post_impressions_unique')) return send(res, 400, { error: { code: 100, message: '(#100) The value must be a valid insights metric' } }); // dada de baja en 06/2026
       return send(res, 200, { data: [['blue_reels_play_count', 800], ['fb_reels_total_plays', 900], ['post_video_avg_time_watched', 3000]].filter(([n]) => pedidas.includes(n)).map(([name, value]) => ({ name, period: 'lifetime', values: [{ value }] })) });
     }
+    if (p === '/graph/V1' && req.method === 'GET' && /shares/.test(u.searchParams.get('fields') || '')) return send(res, 400, { error: { code: 100, message: '(#100) Tried accessing nonexisting field (shares) on node type (Video)' } });
     if (p === '/graph/V1' && req.method === 'GET') return send(res, 200, { likes: { summary: { total_count: 40 } }, comments: { summary: { total_count: 5 } }, shares: { count: 3 } });
     if (p === '/yt/youtube/v3/videos' && req.method === 'GET') return u.searchParams.get('id') === 'YBAD' ? send(res, 403, { error: { message: 'quota' } }) : send(res, 200, { items: [{ id: u.searchParams.get('id'), statistics: { viewCount: '2000', likeCount: '150', commentCount: '20' } }] });
     if (p === '/ytan/v2/reports') return u.searchParams.get('filters') === 'video==YNOAN' ? send(res, 403, { error: { message: 'sin permiso de Analytics' } })
