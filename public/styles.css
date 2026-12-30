@@ -1036,6 +1036,11 @@ a.kn-o[href]:hover { background: var(--line-2); }
 .perf, .pl { display: grid; gap: 14px; }
 .card-head .perf-seg { display: inline-flex; flex-wrap: nowrap; gap: 2px; margin: 0; grid-template-columns: none; }
 .perf-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.perf-total { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px; background: var(--bg); border-radius: 12px; }
+.perf-total .perf-k { padding: 0; }
+.perf-total .perf-k b { font-size: 38px; line-height: 1.1; }
+.perf-redes { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 0; padding: 0; list-style: none; }
+.perf-redes li { display: inline-flex; align-items: center; gap: 7px; }
 .perf-k { display: grid; gap: 2px; padding: 14px; background: var(--bg); border-radius: 12px; }
 .perf-k b { font-size: 26px; }
 .dl { font-size: 12px; font-weight: 700; }

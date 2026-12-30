@@ -29,7 +29,7 @@ import { metaPublic, authorizePage, authorizeAds, MetaChoice } from './meta-conn
 import { initAlerts, addAlert } from './alerts.js';
 import { flushAlerts, dailySummary, editorAtrasado, cuentaAlert, AUTH_ERROR, weeklyReport } from './notify.js';
 import { initPlanner, planProject, expiredBlocked, localExpiry, bestSlotsOf, planFits, publicosDeReel, diaDeNarrador } from './planner.js';
-import { initMetrics, readDue, weightsOf, WEIGHT_KEYS } from './metrics.js';
+import { initMetrics, readDue, weightsOf, WEIGHT_KEYS, totalViews, ULTIMA_MEDICION } from './metrics.js';
 import { initMarketing, marketingCycle, projectsToCycle } from './marketing.js';
 import { initMemory, memoryCycle, memoryOf, winningVariables, investigationOf, recipeVars, textosPropios, PORTADA_VARS, PORTADA_VARS_CHANGO, pesosDeRechazo } from './memory.js';
 import { initKnowledge, addItems, addInstagram, search, stats, fillVectors, KINDS, outliers } from './knowledge.js';
@@ -1679,7 +1679,7 @@ app.get('/api/projects/:id/performance', (req, res) => {
   const pub = (from, to) => all(`SELECT p.id, p.reel_id, COALESCE(p.published_at, p.scheduled_at) AS at, p.external_url, a.network, a.handle, a.connected_as, r.title, r.cover, r.file, r.preview,
       COALESCE(m.views, m.reach, 0) AS views, COALESCE(m.likes, 0) AS likes, COALESCE(m.comments, 0) AS comments, COALESCE(m.shares, 0) AS shares
     FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
-    LEFT JOIN post_metrics m ON m.id = (SELECT max(id) FROM post_metrics WHERE post_id = p.id)
+    LEFT JOIN post_metrics m ON m.id = ${ULTIMA_MEDICION()}
     WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND p.status = 'publicado' AND ${SIN_ISI()} AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
   const cur = pub(since, '9999'), prev = pub(prevSince, since);
   const tot = (L) => ({ posts: L.length, views: L.reduce((a, x) => a + x.views, 0), likes: L.reduce((a, x) => a + x.likes, 0), interactions: L.reduce((a, x) => a + x.likes + x.comments + x.shares, 0) });
@@ -1708,7 +1708,7 @@ app.get('/api/projects/:id/performance', (req, res) => {
   const pipeline = { editor: [], aprobar: [], listo: [], programado: [], publicado: [], problema: [] };
   const vistos = new Set(); // «Para aprobar» cuenta recortes (como la pestaña), no versiones
   for (const r of reels) { const st = stage(r); if (st === 'aprobar') { if (vistos.has(r.clip_id)) continue; vistos.add(r.clip_id); } if (st) pipeline[st].push({ id: r.id, title: r.title, kind: r.kind, detail: r.status_detail || (r.kind === 'crudo' ? r.status : ''), cover: r.cover, file: r.kind === 'listo' ? r.file : '', preview: r.kind === 'listo' ? r.preview : '', prog: r.prog || 0, pub: r.pub || 0 }); }
-  res.json({ days, totals: tot(cur), previous: tot(prev), series, best, pipeline });
+  res.json({ days, total: totalViews(db, pid, { aisladas: esGeneral(req.user) }), totals: tot(cur), previous: tot(prev), series, best, pipeline });
 });
 // Lo que mejor les funcionó a las cuentas investigadas: publicaciones con 2× o más las interacciones normales de su cuenta.
 app.get('/api/projects/:id/knowledge/outliers', (req, res) => res.json(outliers(Number(req.params.id), { handle: String(req.query.handle || ''), limit: Number(req.query.limit) || 12 })));
@@ -2383,11 +2383,11 @@ async function verificarDelDia() {
 }
 if (process.env.ACM_SCHEDULER !== 'off') { setInterval(verificarDelDia, 24 * 3600e3); setTimeout(verificarDelDia, 10 * 60e3); }
 
-// métricas: cada 6 h se leen las publicaciones de los últimos 7 días (sin proyectos de demostración); un error de una red no frena a las otras
+// métricas: cada 6 h se leen las publicaciones de los últimos 7 días y, una vez por día, las más viejas (sin proyectos de demostración); un error de una red no frena a las otras
 let leyendoMetricas = false;
 async function leerMetricas() {
   if (leyendoMetricas) return; leyendoMetricas = true;
-  try { await readDue(db, vault, { since: localNow(-7 * 24 * 60).slice(0, 16) }); } catch (e) { console.error('métricas:', e.message); }
+  try { await readDue(db, vault, { since: localNow(-7 * 24 * 60).slice(0, 16), viejas: true }); } catch (e) { console.error('métricas:', e.message); }
   try { await memoryCycle(db, { now: localNow() }); } catch (e) { console.error('memoria:', e.message); }
   finally { leyendoMetricas = false; }
 }

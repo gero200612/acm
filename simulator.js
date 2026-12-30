@@ -108,7 +108,9 @@ export function startSimulator(port = 0) {
     if (/^\/graph\/(M1|V1|BAD)\/(insights|video_insights)$/.test(p)) {
       if (p.includes('/BAD/')) return send(res, 400, { error: { message: `Invalid OAuth access token ${u.searchParams.get('access_token')}` } });
       if (p === '/graph/M1/insights') return send(res, 200, { data: [['views', 1500], ['reach', 1100], ['ig_reels_avg_watch_time', 4500], ['likes', 90], ['comments', 12], ['shares', 8]].map(([name, value]) => ({ name, period: 'lifetime', values: [{ value }] })) });
-      return send(res, 200, { data: [['blue_reels_play_count', 800], ['post_impressions_unique', 600], ['post_video_avg_time_watched', 3000]].map(([name, value]) => ({ name, period: 'lifetime', values: [{ value }] })) });
+      const pedidas = String(u.searchParams.get('metric')).split(',');
+      if (pedidas.includes('post_impressions_unique')) return send(res, 400, { error: { code: 100, message: '(#100) The value must be a valid insights metric' } }); // dada de baja en 06/2026
+      return send(res, 200, { data: [['blue_reels_play_count', 800], ['fb_reels_total_plays', 900], ['post_video_avg_time_watched', 3000]].filter(([n]) => pedidas.includes(n)).map(([name, value]) => ({ name, period: 'lifetime', values: [{ value }] })) });
     }
     if (p === '/graph/V1' && req.method === 'GET') return send(res, 200, { likes: { summary: { total_count: 40 } }, comments: { summary: { total_count: 5 } }, shares: { count: 3 } });
     if (p === '/yt/youtube/v3/videos' && req.method === 'GET') return u.searchParams.get('id') === 'YBAD' ? send(res, 403, { error: { message: 'quota' } }) : send(res, 200, { items: [{ id: u.searchParams.get('id'), statistics: { viewCount: '2000', likeCount: '150', commentCount: '20' } }] });

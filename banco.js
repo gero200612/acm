@@ -18,7 +18,7 @@ import { embed, initKnowledge, addInstagram, outliers, OUTLIER_MIN_POSTS } from 
 import { DatabaseSync } from 'node:sqlite';
 import { planDay, planProject, initPlanner, expiredBlocked, localExpiry, learningsOf } from './planner.js';
 import { initAlerts, addAlert } from './alerts.js';
-import { initMetrics, readMetrics, readDue, score, DEFAULT_WEIGHTS } from './metrics.js';
+import { initMetrics, readMetrics, readDue, totalViews, score, DEFAULT_WEIGHTS } from './metrics.js';
 import { makeVault } from './connections.js';
 import { dailyCap, splitNetworks, canJudge, guardSpend } from './budget.js';
 import { initMarketing, marketingCycle, projectsToCycle, UNTARGETED_REACH_WEIGHT } from './marketing.js';
@@ -317,7 +317,7 @@ function cases(video, sim) {
       const ig = await readMetrics('instagram', IG, 'M1', { duration: 15 });
       eq([ig.views, ig.reach, ig.avg_watch_s, ig.completion, ig.likes, ig.comments, ig.shares], [1500, 1100, 4.5, 0.3, 90, 12, 8], 'Instagram');
       const fb = await readMetrics('facebook', IG, 'V1', { duration: 12 });
-      eq([fb.views, fb.reach, fb.avg_watch_s, fb.completion, fb.likes, fb.comments, fb.shares], [800, 600, 3, 0.25, 40, 5, 3], 'Facebook');
+      eq([fb.views, fb.reach, fb.avg_watch_s, fb.completion, fb.likes, fb.comments, fb.shares], [800, null, 3, 0.25, 40, 5, 3], 'Facebook (sin alcance: Meta lo dio de baja)');
       process.env.ACM_YT_ANALYTICS = '1';
       const yt = await readMetrics('youtube', { clientId: 'c', clientSecret: 's', refreshToken: 'r' }, 'Y1');
       eq([yt.views, yt.avg_watch_s, yt.completion, yt.likes, yt.comments, yt.shares], [2000, 9, 0.6, 150, 20, 30], 'YouTube');
@@ -356,6 +356,24 @@ function cases(video, sim) {
       yes(d.prepare('SELECT count(*) n FROM post_metrics WHERE post_id = 6').get().n === 1 && d.prepare('SELECT count(*) n FROM post_metrics WHERE post_id = 7').get().n === 0, 'corte inclusivo en el límite');
       let bad = ''; try { await readDue(d, vault, { since: '2030-01-05T00:00:00Z' }); } catch (e) { bad = e.message; }
       yes(/since/.test(bad), 'formato ISO rechazado');
+      // con viejas: la anterior al corte entra una vez y no se repite en la vuelta siguiente
+      const n7 = () => d.prepare('SELECT count(*) n FROM post_metrics WHERE post_id = 7').get().n;
+      await readDue(d, vault, { since: '2030-01-05 00:00', viejas: true }); eq(n7(), 1, 'la vieja se lee');
+      await readDue(d, vault, { since: '2030-01-05 00:00', viejas: true }); eq(n7(), 1, 'la vieja, una vez por día');
+    }],
+    ['Métricas', 'Vistas totales: suma todas las redes y a Isi, usa la última lectura buena y separa lo de prueba', () => {
+      const d = new DatabaseSync(':memory:');
+      d.exec(`CREATE TABLE accounts (id INTEGER PRIMARY KEY, network TEXT, aislada INT DEFAULT 0); CREATE TABLE reels (id INTEGER PRIMARY KEY, clip_id TEXT);
+        CREATE TABLE posts (id INTEGER PRIMARY KEY, project_id INT, reel_id INT, account_id INT, status TEXT)`);
+      initMetrics(d); d.exec('PRAGMA foreign_keys = OFF');
+      d.exec(`INSERT INTO accounts VALUES (1, 'youtube', 0), (2, 'instagram', 0), (3, 'tiktok', 1); INSERT INTO reels VALUES (1, 'c1'), (2, 'narrador-abc');
+        INSERT INTO posts VALUES (1, 1, 1, 1, 'publicado'), (2, 1, 2, 2, 'publicado'), (3, 1, 1, 3, 'publicado'), (4, 1, 1, 2, 'programado'), (5, 2, 1, 1, 'publicado'), (6, 1, 1, 2, 'publicado');
+        INSERT INTO post_metrics (post_id, views) VALUES (1, 10), (1, 100), (1, NULL), (2, 25900), (3, 7), (4, 999), (5, 5000)`);
+      const t = totalViews(d, 1);
+      eq([t.views, t.posts, t.sin_medir], [26000, 3, 1], 'total con Isi, sin la de prueba');
+      eq(t.redes.map((x) => [x.network, x.views]), [['instagram', 25900], ['youtube', 100]], 'por red');
+      eq(totalViews(d, 1, { aisladas: true }).views, 26007, 'un general ve también la de prueba');
+      eq(totalViews(d, 99), { views: 0, posts: 0, sin_medir: 0, redes: [] }, 'proyecto vacío');
     }],
     ['Métricas', 'El puntaje premia más personas del público por dólar con los pesos por defecto', () => {
       const base = { views: 1000, likes: 50, comments: 5, shares: 5, completion: 0.4, spend: 10, impressions: 5000 };

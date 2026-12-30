@@ -658,12 +658,14 @@ function perfCard(p) {
   const P = state.perf;
   if (!P) return '';
   const delta = (a, b) => { if (!b) return a ? '<span class="dl up">nuevo</span>' : ''; const d = Math.round(((a - b) / b) * 100); return `<span class="dl ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)} %</span>`; };
-  const k = [['Vistas', P.totals.views, P.previous.views], ['Interacciones', P.totals.interactions, P.previous.interactions], ['Publicaciones', P.totals.posts, P.previous.posts]];
+  const k = [[`Vistas en ${P.days} días`, P.totals.views, P.previous.views], ['Interacciones', P.totals.interactions, P.previous.interactions], ['Publicaciones', P.totals.posts, P.previous.posts]];
   const S = P.series, max = Math.max(1, ...S.map((x) => x.views)), W = 600, H = 90;
   const pts = S.map((x, i) => [(i / Math.max(1, S.length - 1)) * W, H - (x.views / max) * (H - 8) - 4]);
   const line = pts.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' ');
   return `<section class="card perf">
     <div class="card-head"><h2 class="h2">Rendimiento</h2><div class="seg perf-seg" role="group" aria-label="Período">${[7, 30, 90].map((d) => `<button aria-pressed="${P.days === d}" data-act="perf-days" data-k="${d}">${d} días</button>`).join('')}</div></div>
+    ${P.total?.posts ? `<div class="perf-total"><div class="perf-k"><span class="small muted">Vistas totales</span><b class="num" data-count="${P.total.views}">${fmt(P.total.views)}</b><span class="small muted">Todas las cuentas, desde el principio · ${fmt(P.total.posts)} ${P.total.posts === 1 ? 'publicación' : 'publicaciones'}${P.total.sin_medir ? ` · ${fmt(P.total.sin_medir)} sin medir todavía` : ''}</span></div>
+      <ul class="perf-redes">${P.total.redes.map((x) => `<li>${netBadge(x.network)}<b class="num">${fmt(x.views)}</b></li>`).join('')}</ul></div>` : ''}
     <div class="perf-kpis">${k.map(([l, v, pv]) => `<div class="perf-k"><span class="small muted">${l}</span><b class="num" data-count="${v}">${fmt(v)}</b>${delta(v, pv)}</div>`).join('')}</div>
     ${P.totals.views ? `<svg class="perf-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Vistas por día"><defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--blue)" stop-opacity=".28"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient></defs>
       <path d="${line} L${W},${H} L0,${H} Z" fill="url(#pg)"/><path class="perf-line" d="${line}" fill="none" stroke="var(--blue)" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>` : `<p class="small muted">Todavía no hay vistas medidas en estos ${P.days} días.</p>`}

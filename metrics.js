@@ -42,13 +42,23 @@ const READERS = {
   },
   // Reels de Página: /{video-id}/video_insights (tiempo medio en ms) y los conteos sociales del propio video
   async facebook(c, id, o) {
-    const q = new URLSearchParams({ metric: 'blue_reels_play_count,post_impressions_unique,post_video_avg_time_watched', access_token: c.pageAccessToken });
-    const r = await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}/video_insights?${q}`);
-    const m = Object.fromEntries((r.data || []).map((x) => [x.name, num(x.values?.[0]?.value)]));
+    // de a una: si Meta da de baja una métrica, el pedido entero falla (pasó con post_impressions_unique, el alcance, el 15/06/2026)
+    const m = {}; let falla = null;
+    await Promise.all(['blue_reels_play_count', 'fb_reels_total_plays', 'post_video_avg_time_watched'].map(async (metric) => {
+      try {
+        const r = await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}/video_insights?${new URLSearchParams({ metric, access_token: c.pageAccessToken })}`);
+        for (const x of r.data || []) if (x.name === metric) m[metric] = num(x.values?.[0]?.value);
+      } catch (e) { falla ||= e; }
+    }));
+    let views = m.blue_reels_play_count ?? m.fb_reels_total_plays ?? null;
+    if (views === null) { // el contador del propio video
+      try { views = num((await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}?${new URLSearchParams({ fields: 'views', access_token: c.pageAccessToken })}`)).views); } catch (e) { falla ||= e; }
+    }
+    if (views === null) throw falla || new Error('Meta no devolvió las vistas del reel.');
     const avg = m.post_video_avg_time_watched === null || m.post_video_avg_time_watched === undefined ? null : m.post_video_avg_time_watched / 1000;
     const f = new URLSearchParams({ fields: 'likes.summary(true).limit(0),comments.summary(true).limit(0),shares', access_token: c.pageAccessToken });
     const s = await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}?${f}`);
-    return { views: m.blue_reels_play_count ?? null, reach: m.post_impressions_unique ?? null, avg_watch_s: avg, completion: completionOf(avg, o.duration),
+    return { views, reach: null, avg_watch_s: avg, completion: completionOf(avg, o.duration),
       likes: num(s.likes?.summary?.total_count), comments: num(s.comments?.summary?.total_count), shares: num(s.shares?.count) };
   },
   // YouTube Data API (videos?part=statistics) y, para el tiempo de visualización, YouTube Analytics (si falla, se devuelve lo de Data con una nota)
@@ -132,12 +142,14 @@ export function score(metrics, weights = DEFAULT_WEIGHTS) {
 // Publicaciones desde `since` (el servidor pasa 7 días atrás) en proyectos que no son de demostración. Un error en una no frena a las demás:
 // queda una fila con la nota (sin secretos). Devuelve {read, failed}.
 // `since` es obligatorio y va en el mismo formato en que se guarda posts.published_at: hora local 'YYYY-MM-DD HH:MM'
-export async function readDue(db, vault, { since } = {}) {
+// viejas: suma las anteriores a `since` que no se leyeron en las últimas 20 h (una vez por día), para que el total de vistas no quede congelado.
+export async function readDue(db, vault, { since, viejas = false } = {}) {
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(since || '')) throw new Error("readDue pide 'since' en hora local 'YYYY-MM-DD HH:MM'");
   const cutoff = since;
   const posts = db.prepare(`SELECT po.id, po.project_id, po.external_id, po.account_id, a.network, a.creds, po.network_video_id, r.duration FROM posts po
     JOIN accounts a ON a.id = po.account_id JOIN projects p ON p.id = po.project_id JOIN reels r ON r.id = po.reel_id
-    WHERE po.status = 'publicado' AND po.external_id != '' AND p.demo = 0 AND po.published_at >= ? ORDER BY po.id`).all(cutoff);
+    WHERE po.status = 'publicado' AND po.external_id != '' AND p.demo = 0 AND (po.published_at >= ?
+      OR (? = 1 AND NOT EXISTS (SELECT 1 FROM post_metrics m WHERE m.post_id = po.id AND m.note NOT IN ('pauta', 'manual') AND m.at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-20 hours')))) ORDER BY po.id`).all(cutoff, viejas ? 1 : 0);
   const ins = db.prepare('INSERT INTO post_metrics (post_id, views, reach, avg_watch_s, completion, likes, comments, shares, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   let read = 0, failed = 0;
   const porRed = new Map(); // red -> { ok, mal, proyectos }
@@ -160,4 +172,17 @@ export async function readDue(db, vault, { since } = {}) {
     try { addAlert(db, 'falla', pid, `No se pudieron leer las métricas de ${red} (${rr.mal} publicaciones): ${rr.msg}`); } catch {}
   }
   return { read, failed };
+}
+
+// La última medición que trajo números: una lectura fallida guarda una fila vacía y no tiene que dejar la publicación en 0.
+export const ULTIMA_MEDICION = (post = 'p.id') => `(SELECT max(id) FROM post_metrics WHERE post_id = ${post} AND (views IS NOT NULL OR reach IS NOT NULL))`;
+
+// Vistas de todo lo publicado en el proyecto, desde el principio y de todas sus cuentas, incluidas las del narrador (Isi).
+// sin_medir: publicaciones que todavía no tienen ninguna lectura buena.
+export function totalViews(db, projectId, { aisladas = false } = {}) {
+  const redes = db.prepare(`SELECT a.network, count(*) AS posts, sum(COALESCE(m.views, m.reach, 0)) AS views, sum(m.id IS NULL) AS sin_medir
+    FROM posts p JOIN accounts a ON a.id = p.account_id LEFT JOIN post_metrics m ON m.id = ${ULTIMA_MEDICION()}
+    WHERE p.project_id = ? AND p.status = 'publicado' ${aisladas ? '' : 'AND a.aislada = 0'} GROUP BY a.network ORDER BY views DESC`).all(projectId);
+  const suma = (k) => redes.reduce((n, x) => n + x[k], 0);
+  return { views: suma('views'), posts: suma('posts'), sin_medir: suma('sin_medir'), redes };
 }
