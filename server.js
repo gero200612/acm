@@ -1675,18 +1675,20 @@ app.get('/api/projects/:id/performance', (req, res) => {
   const pid = Number(req.params.id);
   if (!get('SELECT 1 FROM projects WHERE id = ?', pid)) return res.status(404).json({ error: 'No existe el proyecto' });
   const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
-  const since = localNow(-days * 24 * 60).slice(0, 10), prevSince = localNow(-2 * days * 24 * 60).slice(0, 10);
-  const pub = (from, to) => all(`SELECT p.id, p.reel_id, COALESCE(p.published_at, p.scheduled_at) AS at, p.external_url, a.network, a.handle, a.connected_as, r.title, r.cover, r.file, r.preview,
+  // hoy cuenta como uno de los días: el período y el anterior miden lo mismo, igual que la curva
+  const since = localNow(-(days - 1) * 24 * 60).slice(0, 10), prevSince = localNow(-(2 * days - 1) * 24 * 60).slice(0, 10);
+  const pub = (from, to) => all(`SELECT p.id, p.reel_id, COALESCE(p.published_at, p.scheduled_at) AS at, p.external_url, a.network, a.handle, a.connected_as, r.title, r.cover, r.file, r.preview, NOT (${SIN_ISI()}) AS narrador,
       COALESCE(m.views, m.reach, 0) AS views, COALESCE(m.likes, 0) AS likes, COALESCE(m.comments, 0) AS comments, COALESCE(m.shares, 0) AS shares
     FROM posts p JOIN accounts a ON a.id = p.account_id JOIN reels r ON r.id = p.reel_id
     LEFT JOIN post_metrics m ON m.id = ${ULTIMA_MEDICION()}
-    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND p.status = 'publicado' AND ${SIN_ISI()} AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
+    WHERE p.project_id = ? ${esGeneral(req.user) ? '' : 'AND a.aislada = 0'} AND p.status = 'publicado' AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) >= ? AND substr(COALESCE(p.published_at, p.scheduled_at), 1, 10) < ?`, pid, from, to);
   const cur = pub(since, '9999'), prev = pub(prevSince, since);
   const tot = (L) => ({ posts: L.length, views: L.reduce((a, x) => a + x.views, 0), likes: L.reduce((a, x) => a + x.likes, 0), interactions: L.reduce((a, x) => a + x.likes + x.comments + x.shares, 0) });
   const daily = {};
   for (const x of cur) { const d = x.at.slice(0, 10); daily[d] = (daily[d] || 0) + x.views; }
   const series = Array.from({ length: days }, (_, i) => { const d = localNow(-(days - 1 - i) * 24 * 60).slice(0, 10); return { day: d, views: daily[d] || 0 }; });
-  const best = [...cur].sort((a, b) => b.views - a.views).slice(0, 5).map((x) => ({
+  // los totales y la curva suman al narrador (Isi), como las vistas totales; sus videos no se muestran en la lista
+  const best = cur.filter((x) => !x.narrador).sort((a, b) => b.views - a.views).slice(0, 5).map((x) => ({
     id: x.id, reel_id: x.reel_id, title: x.title, network: x.network, who: x.connected_as || (x.handle ? '@' + x.handle : ''), at: x.at, views: x.views, likes: x.likes,
     eng: x.views ? Math.round(((x.likes + x.comments + x.shares) / x.views) * 1000) / 10 : null, cover: x.cover, file: x.file, preview: x.preview, url: /^https?:\/\//i.test(x.external_url || '') ? x.external_url : '',
   }));
