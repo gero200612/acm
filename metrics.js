@@ -145,14 +145,18 @@ export function score(metrics, weights = DEFAULT_WEIGHTS) {
 // queda una fila con la nota (sin secretos). Devuelve {read, failed}.
 // `since` es obligatorio y va en el mismo formato en que se guarda posts.published_at: hora local 'YYYY-MM-DD HH:MM'
 // viejas: suma las anteriores a `since` que no se leyeron en las últimas 20 h (una vez por día), para que el total de vistas no quede congelado.
-export async function readDue(db, vault, { since, viejas = false } = {}) {
+// rapida: la lectura de cada pocos minutos, solo para mostrar números frescos. Deja UNA fila por publicación (note 'rapida') que se pisa en cada
+// vuelta y que la lectura completa borra: el historial que usa la pauta para ver si un video se frenó sigue teniendo una fila cada 6 h.
+// Si una red falla en la rápida no anota ni avisa nada (queda el último número bueno); de eso se ocupa la completa.
+export async function readDue(db, vault, { since, viejas = false, rapida = false } = {}) {
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(since || '')) throw new Error("readDue pide 'since' en hora local 'YYYY-MM-DD HH:MM'");
   const cutoff = since;
   const posts = db.prepare(`SELECT po.id, po.project_id, po.external_id, po.account_id, a.network, a.creds, po.network_video_id, r.duration FROM posts po
     JOIN accounts a ON a.id = po.account_id JOIN projects p ON p.id = po.project_id JOIN reels r ON r.id = po.reel_id
     WHERE po.status = 'publicado' AND po.external_id != '' AND p.demo = 0 AND (po.published_at >= ?
-      OR (? = 1 AND NOT EXISTS (SELECT 1 FROM post_metrics m WHERE m.post_id = po.id AND m.note NOT IN ('pauta', 'manual') AND m.at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-20 hours')))) ORDER BY po.id`).all(cutoff, viejas ? 1 : 0);
+      OR (? = 1 AND NOT EXISTS (SELECT 1 FROM post_metrics m WHERE m.post_id = po.id AND m.note NOT IN ('pauta', 'manual', 'rapida') AND m.at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-20 hours')))) ORDER BY po.id`).all(cutoff, viejas ? 1 : 0);
   const ins = db.prepare('INSERT INTO post_metrics (post_id, views, reach, avg_watch_s, completion, likes, comments, shares, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const borrarRapida = db.prepare("DELETE FROM post_metrics WHERE post_id = ? AND note = 'rapida'");
   let read = 0, failed = 0;
   const porRed = new Map(); // red -> { ok, mal, proyectos }
   for (const po of posts) {
@@ -161,9 +165,12 @@ export async function readDue(db, vault, { since, viejas = false } = {}) {
       const creds = vault.open(po.creds);
       const save = (fresh) => db.prepare('UPDATE accounts SET creds = ? WHERE id = ?').run(vault.seal({ ...vault.open(db.prepare('SELECT creds FROM accounts WHERE id = ?').get(po.account_id).creds), ...fresh }), po.account_id);
       const m = await readMetrics(po.network, creds, po.external_id, { duration: po.duration, save, videoId: po.network_video_id || '', onVideoId: (v) => db.prepare('UPDATE posts SET network_video_id = ? WHERE id = ?').run(v, po.id) });
-      ins.run(po.id, m.views, m.reach, m.avg_watch_s, m.completion, m.likes, m.comments, m.shares, m.note || '');
+      if (rapida && m.views === null && m.reach === null) continue;
+      borrarRapida.run(po.id);
+      ins.run(po.id, m.views, m.reach, m.avg_watch_s, m.completion, m.likes, m.comments, m.shares, rapida ? 'rapida' : m.note || '');
       read++; rr.ok++;
     } catch (e) {
+      if (rapida) { failed++; continue; }
       rr.mal++; rr.proyectos.add(po.project_id); rr.msg = mask(e.message, []).slice(0, 150);
       ins.run(po.id, null, null, null, null, null, null, null, mask(e.message, []).slice(0, 300));
       failed++;

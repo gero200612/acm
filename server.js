@@ -2385,15 +2385,26 @@ async function verificarDelDia() {
 }
 if (process.env.ACM_SCHEDULER !== 'off') { setInterval(verificarDelDia, 24 * 3600e3); setTimeout(verificarDelDia, 10 * 60e3); }
 
-// métricas: cada 6 h se leen las publicaciones de los últimos 7 días y, una vez por día, las más viejas (sin proyectos de demostración); un error de una red no frena a las otras
-let leyendoMetricas = false;
+// métricas (sin proyectos de demostración; un error de una red no frena a las otras). Una vuelta cada 5 minutos:
+// - lectura rápida: lo publicado en las últimas 48 h en cada vuelta y lo de los últimos 7 días cada 30 minutos (las redes limitan los pedidos);
+// - cada 6 h, la completa: guarda el historial de los últimos 7 días y, una vez por día, lee las más viejas.
+const VUELTA_METRICAS = 5 * 60e3;
+let leyendoMetricas = false, vueltaMetricas = 0;
+async function vueltaDeMetricas() {
+  if (leyendoMetricas) return; // la anterior no terminó: esta vuelta se hace en la próxima
+  const n = vueltaMetricas++;
+  if (n % 72 === 0) return leerMetricas();
+  leyendoMetricas = true;
+  try { await readDue(db, vault, { since: localNow(-(n % 6 === 0 ? 7 : 2) * 24 * 60).slice(0, 16), rapida: true }); } catch (e) { console.error('métricas (rápida):', e.message); }
+  finally { leyendoMetricas = false; }
+}
 async function leerMetricas() {
   if (leyendoMetricas) return; leyendoMetricas = true;
   try { await readDue(db, vault, { since: localNow(-7 * 24 * 60).slice(0, 16), viejas: true }); } catch (e) { console.error('métricas:', e.message); }
   try { await memoryCycle(db, { now: localNow() }); } catch (e) { console.error('memoria:', e.message); }
   finally { leyendoMetricas = false; }
 }
-if (process.env.ACM_SCHEDULER !== 'off') { setInterval(leerMetricas, 6 * 3600e3); setTimeout(leerMetricas, 60e3); }
+if (process.env.ACM_SCHEDULER !== 'off') { setInterval(vueltaDeMetricas, VUELTA_METRICAS); setTimeout(vueltaDeMetricas, 60e3); }
 
 // pauta: cada 6 h el ciclo de marketing revisa los frenos; qué promocionar y cuánta plata mueve o corta lo cambia cada 36 h (CHANGE_EVERY_HOURS). ACM_MARKETING_CYCLE=off lo apaga.
 // Los adaptadores se arman por proyecto con sus credenciales de pauta; sin credenciales el ciclo avisa "sin adaptadores" y no toca nada.

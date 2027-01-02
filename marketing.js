@@ -186,7 +186,7 @@ async function cycle(db, projectId, adapters, nowStr, today, every = CHANGE_EVER
   };
   const scoreOf = (pr) => score(metricsOf(pr.post_id, pr), weights);
   const falling = (pr) => {
-    const rows = db.prepare("SELECT * FROM post_metrics WHERE post_id = ? AND views IS NOT NULL AND note != 'pauta' ORDER BY id DESC LIMIT 3").all(pr.post_id).reverse();
+    const rows = db.prepare("SELECT * FROM post_metrics WHERE post_id = ? AND views IS NOT NULL AND note NOT IN ('pauta', 'rapida') ORDER BY id DESC LIMIT 3").all(pr.post_id).reverse();
     if (rows.length < 3) return false;
     const s = rows.map((r) => score({ ...r, spend: pr.spend, impressions: pr.impressions, target_reach: pr.target_reach }, weights));
     return s[0] > s[1] && s[1] > s[2];

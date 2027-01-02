@@ -361,6 +361,14 @@ function cases(video, sim) {
       const n7 = () => d.prepare('SELECT count(*) n FROM post_metrics WHERE post_id = 7').get().n;
       await readDue(d, vault, { since: '2030-01-05 00:00', viejas: true }); eq(n7(), 1, 'la vieja se lee');
       await readDue(d, vault, { since: '2030-01-05 00:00', viejas: true }); eq(n7(), 1, 'la vieja, una vez por día');
+      // rápida: una sola fila por publicación que se pisa, no anota las fallas y la completa la borra
+      const filas = (id, q = '') => d.prepare(`SELECT count(*) n FROM post_metrics WHERE post_id = ? ${q}`).get(id).n;
+      d.exec('DELETE FROM post_metrics');
+      await readDue(d, vault, { since: '2030-01-05 00:00' });
+      for (let i = 0; i < 3; i++) await readDue(d, vault, { since: '2030-01-05 00:00', rapida: true });
+      eq([filas(2), filas(2, "AND note = 'rapida' AND views = 1500"), filas(1)], [2, 1, 1], 'la rápida se pisa y no anota la falla');
+      await readDue(d, vault, { since: '2030-01-05 00:00' });
+      eq([filas(2), filas(2, "AND note = 'rapida'"), filas(1)], [2, 0, 2], 'la completa borra la rápida y guarda el historial');
     }],
     ['Métricas', 'Vistas totales: suma todas las redes y a Isi, usa la última lectura buena y separa lo de prueba', () => {
       const d = new DatabaseSync(':memory:');
