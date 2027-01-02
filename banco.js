@@ -317,7 +317,7 @@ function cases(video, sim) {
       const ig = await readMetrics('instagram', IG, 'M1', { duration: 15 });
       eq([ig.views, ig.reach, ig.avg_watch_s, ig.completion, ig.likes, ig.comments, ig.shares], [1500, 1100, 4.5, 0.3, 90, 12, 8], 'Instagram');
       const fb = await readMetrics('facebook', IG, 'V1', { duration: 12 });
-      eq([fb.views, fb.reach, fb.avg_watch_s, fb.completion, fb.likes, fb.comments, fb.shares], [800, null, 3, 0.25, 40, 5, null], 'Facebook (sin alcance; si rechaza los compartidos, no se pierden las vistas)');
+      eq([fb.views, fb.reach, fb.avg_watch_s, fb.completion, fb.likes, fb.comments, fb.shares], [900, null, 3, 0.25, 40, 5, null], 'Facebook (vistas con repeticiones, sin alcance; si rechaza los compartidos, no se pierden las vistas)');
       eq(/lectura parcial.*shares/.test(fb.note), true, 'Facebook deja nota de lo que faltó');
       process.env.ACM_YT_ANALYTICS = '1';
       const yt = await readMetrics('youtube', { clientId: 'c', clientSecret: 's', refreshToken: 'r' }, 'Y1');

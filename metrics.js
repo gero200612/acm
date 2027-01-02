@@ -50,7 +50,8 @@ const READERS = {
         for (const x of r.data || []) if (x.name === metric) m[metric] = num(x.values?.[0]?.value);
       } catch (e) { falla ||= e; }
     }));
-    let views = m.blue_reels_play_count ?? m.fb_reels_total_plays ?? null;
+    // el total con repeticiones es el número que muestra Facebook; blue_reels_play_count no las cuenta (un reel: 14.221 contra 19.225)
+    let views = m.fb_reels_total_plays ?? m.blue_reels_play_count ?? null;
     if (views === null) { // el contador del propio video
       try { views = num((await getJson('Meta', `${bases().graph}/${encodeURIComponent(id)}?${new URLSearchParams({ fields: 'views', access_token: c.pageAccessToken })}`)).views); } catch (e) { falla ||= e; }
     }
